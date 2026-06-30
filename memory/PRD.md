@@ -40,9 +40,19 @@ Eğitim Koçu — RAG Tabanlı Öğrenme Asistanı. Öğrencilerin, öğretmenle
 - [x] **Sesli soru** (OpenAI Whisper, Türkçe, Emergent key)
 - [x] **Sesli cevap** (OpenAI TTS, "nova" voice)
 
+### Iteration 4 — Server-side XP doğrulama (Güvenlik)
+- [x] **`POST /me/xp` kaldırıldı** (404) — istemci XP atayamaz.
+- [x] **Sunucu tarafı XP**: chat/flashcard/summary/quiz endpoint'leri öğrencilere otomatik XP verir (`role=student` filtresi).
+- [x] **Quiz güvenliği**: `/quiz` cevap+açıklama döndürmez (sadece sunucu db.quizzes'da saklar). `/quizzes/{id}/answer` ile cevaplama; aynı soruya ikinci deneme → 409. Açık uçlu sorular sunucu tarafında LLM ile değerlendirilir.
+- [x] **Perfect quiz bonus**: Tüm sorular doğru tamamlanınca +25 XP otomatik verilir.
+- [x] **Günlük cap** (`DAILY_CAPS`): chat 30, flashcard 10, summary 10; cap aşıldığında `awarded=false` döner ama işlem devam eder.
+- [x] **Mistral 429 → 503** Türkçe friendly mesaj.
+
 ## Test Coverage
-- Backend: 33/33 PASS (auth, RAG, gamification, classes, voice, analytics)
-- Frontend: 7/7 critical flow PASS (theme toggle, profile, chat XP, join class, class management, analytics, voice/TTS UI)
+- Iteration 1 (MVP): 17 PASS
+- Iteration 2 (bug fix): 5 PASS
+- Iteration 3 (gamification+voice+classes): 33 backend + 7 frontend critical PASS
+- Iteration 4 (server-side XP): **29/29 backend + frontend kritik akış PASS**
 
 ## Prioritized Backlog
 - P1: XP rate-limiting (server-side action verification) - güvenlik

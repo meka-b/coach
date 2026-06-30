@@ -23,6 +23,7 @@ from auth import (
     verify_password,
 )
 from mistral_service import embed_texts
+from mistralai.client.errors.mistralerror import MistralError
 from rag_service import (
     answer_question,
     generate_flashcards,
@@ -56,6 +57,26 @@ db = mongo_client[os.environ["DB_NAME"]]
 
 app = FastAPI(title="Eğitim Koçu API")
 api = APIRouter(prefix="/api")
+
+
+@app.exception_handler(MistralError)
+async def mistral_error_handler(request, exc: MistralError):
+    """Map upstream Mistral errors (especially 429 rate limits) to user-friendly
+    503 responses instead of bubbling them as 500."""
+    from fastapi.responses import JSONResponse
+
+    status = getattr(exc, "status_code", 502) or 502
+    if status == 429:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Yapay zekâ servisi şu anda yoğun, lütfen birkaç saniye sonra tekrar dene."
+            },
+        )
+    return JSONResponse(
+        status_code=502,
+        content={"detail": "Yapay zekâ servisi geçici bir hata verdi, lütfen tekrar dene."},
+    )
 
 
 def now_iso() -> str:
