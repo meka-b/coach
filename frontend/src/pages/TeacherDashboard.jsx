@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  LogOut,
   Upload,
   Trash2,
   FileText,
@@ -10,25 +9,28 @@ import {
   EyeOff,
   Loader2,
   Library as LibraryIcon,
-  GraduationCap,
+  Paperclip,
+  Image as ImageIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
 import ConfirmButton from "../components/ConfirmButton";
-import ThemeToggle from "../components/ThemeToggle";
-import { Link } from "react-router-dom";
-import { Users, BarChart3 } from "lucide-react";
+import Sidebar from "../components/Sidebar";
+import AuthImage from "../components/AuthImage";
 
 export default function TeacherDashboard() {
   const { user, logout } = useAuth();
   const [libraries, setLibraries] = useState([]);
   const [selected, setSelected] = useState(null);
   const [docs, setDocs] = useState([]);
+  const [attachments, setAttachments] = useState([]);
+  const [uploadingAtt, setUploadingAtt] = useState(false);
   const [creating, setCreating] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [newLib, setNewLib] = useState({ name: "", description: "" });
   const fileRef = useRef(null);
+  const attRef = useRef(null);
   const [dragging, setDragging] = useState(false);
 
   const loadLibraries = async () => {
@@ -45,10 +47,63 @@ export default function TeacherDashboard() {
   useEffect(() => {
     if (!selected) {
       setDocs([]);
+      setAttachments([]);
       return;
     }
     api.get(`/libraries/${selected.id}/documents`).then((r) => setDocs(r.data));
+    api
+      .get(`/libraries/${selected.id}/attachments`)
+      .then((r) => setAttachments(r.data))
+      .catch(() => setAttachments([]));
   }, [selected]);
+
+  const uploadCover = async (file) => {
+    if (!file || !selected) return;
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const { data } = await api.post(`/libraries/${selected.id}/cover`, fd, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+      setSelected({ ...selected, cover_file_id: data.file_id });
+      setLibraries((libs) =>
+        libs.map((l) =>
+          l.id === selected.id ? { ...l, cover_file_id: data.file_id } : l
+        )
+      );
+      toast.success("Kapak güncellendi");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Yükleme başarısız");
+    }
+  };
+
+  const uploadAttachments = async (files) => {
+    if (!files || !selected) return;
+    setUploadingAtt(true);
+    try {
+      for (const f of files) {
+        const fd = new FormData();
+        fd.append("file", f);
+        const { data } = await api.post(
+          `/libraries/${selected.id}/attachments`,
+          fd,
+          { headers: { "Content-Type": "multipart/form-data" } }
+        );
+        setAttachments((a) => [...a, data]);
+      }
+      toast.success(`${files.length} ek yüklendi`);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Yükleme başarısız");
+    } finally {
+      setUploadingAtt(false);
+    }
+  };
+
+  const deleteAttachment = async (att) => {
+    await api.delete(`/attachments/${att.id}`);
+    setAttachments((prev) => prev.filter((x) => x.id !== att.id));
+    toast.success("Ek silindi");
+  };
 
   const createLibrary = async (e) => {
     e.preventDefault();
@@ -124,47 +179,20 @@ export default function TeacherDashboard() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="flex min-h-screen">
+      <Sidebar />
+      <div className="flex-1 min-w-0 min-h-screen flex flex-col">
       {/* Top bar */}
       <header className="bg-white border-b-2 border-black px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#FFE600] border-2 border-black rounded-lg flex items-center justify-center">
-            <GraduationCap className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="font-heading font-black text-lg leading-none">Eğitim Koçu</h1>
-            <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">Öğretmen Paneli</p>
-          </div>
+        <div>
+          <h1 className="font-heading font-black text-lg leading-none">Öğretmen Paneli</h1>
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">Kütüphaneler</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="hidden sm:block text-right">
             <p className="text-sm font-bold leading-none">{user?.full_name}</p>
             <p className="text-xs text-zinc-600">{user?.email}</p>
           </div>
-          <Link
-            to="/teacher/classes"
-            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
-            data-testid="nav-classes"
-          >
-            <Users className="w-4 h-4" />
-            <span className="hidden sm:inline">Sınıflar</span>
-          </Link>
-          <Link
-            to="/teacher/analytics"
-            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
-            data-testid="nav-analytics"
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span className="hidden sm:inline">Analitik</span>
-          </Link>
-          <ThemeToggle />
-          <button
-            onClick={logout}
-            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
-            data-testid="logout-button"
-          >
-            <LogOut className="w-4 h-4" /> Çıkış
-          </button>
         </div>
       </header>
 
@@ -253,42 +281,66 @@ export default function TeacherDashboard() {
             </div>
           ) : (
             <>
-              <div className="flex items-start justify-between flex-wrap gap-4 mb-6">
-                <div>
-                  <h2 className="font-heading text-3xl font-black">{selected.name}</h2>
-                  {selected.description && (
-                    <p className="text-zinc-700 mt-1">{selected.description}</p>
+              {/* Library hero with cover */}
+              <div className="relative mb-6 border-2 border-black rounded-2xl overflow-hidden shadow-neo bg-white">
+                <div className="h-32 sm:h-40 bg-gradient-to-r from-[#FFE600] via-[#A7F3D0] to-[#7DD3FC] relative">
+                  {selected.cover_file_id && (
+                    <AuthImage
+                      key={selected.cover_file_id}
+                      fileId={selected.cover_file_id}
+                      alt="cover"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
                   )}
+                  <label className="absolute top-3 right-3 border-2 border-black rounded-lg px-2.5 py-1.5 bg-white hover-press shadow-neo-sm font-bold text-xs flex items-center gap-1 cursor-pointer">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    Kapak
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => uploadCover(e.target.files?.[0])}
+                      data-testid="cover-upload-input"
+                    />
+                  </label>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => togglePublic(selected)}
-                    className={`border-2 border-black rounded-lg px-4 py-2 font-bold text-sm shadow-neo-sm hover-press flex items-center gap-2 ${
-                      selected.is_public ? "bg-[#A7F3D0]" : "bg-white"
-                    }`}
-                    data-testid="toggle-public-button"
-                  >
-                    {selected.is_public ? (
-                      <>
-                        <Eye className="w-4 h-4" /> Öğrencilere Açık
-                      </>
-                    ) : (
-                      <>
-                        <EyeOff className="w-4 h-4" /> Öğrencilere Kapalı
-                      </>
+                <div className="p-4 sm:p-5 flex items-start justify-between gap-4 flex-wrap">
+                  <div className="min-w-0">
+                    <h2 className="font-heading text-3xl font-black truncate">{selected.name}</h2>
+                    {selected.description && (
+                      <p className="text-zinc-700 mt-1">{selected.description}</p>
                     )}
-                  </button>
-                  <ConfirmButton
-                    title="Kütüphaneyi sil?"
-                    description={`"${selected.name}" kütüphanesi ve içindeki tüm dokümanlar silinecek. Bu işlem geri alınamaz.`}
-                    confirmLabel="Evet, sil"
-                    onConfirm={() => deleteLibrary(selected)}
-                    className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center"
-                    testId="delete-library-button"
-                    confirmTestId="confirm-delete-library"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </ConfirmButton>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => togglePublic(selected)}
+                      className={`border-2 border-black rounded-lg px-4 py-2 font-bold text-sm shadow-neo-sm hover-press flex items-center gap-2 ${
+                        selected.is_public ? "bg-[#A7F3D0]" : "bg-white"
+                      }`}
+                      data-testid="toggle-public-button"
+                    >
+                      {selected.is_public ? (
+                        <>
+                          <Eye className="w-4 h-4" /> Öğrencilere Açık
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-4 h-4" /> Öğrencilere Kapalı
+                        </>
+                      )}
+                    </button>
+                    <ConfirmButton
+                      title="Kütüphaneyi sil?"
+                      description={`"${selected.name}" kütüphanesi ve içindeki tüm dokümanlar silinecek. Bu işlem geri alınamaz.`}
+                      confirmLabel="Evet, sil"
+                      onConfirm={() => deleteLibrary(selected)}
+                      className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center"
+                      testId="delete-library-button"
+                      confirmTestId="confirm-delete-library"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </ConfirmButton>
+                  </div>
                 </div>
               </div>
 
@@ -375,9 +427,82 @@ export default function TeacherDashboard() {
                   ))
                 )}
               </div>
+
+              {/* Attachments */}
+              <h3 className="font-heading text-xl font-bold mt-8 mb-3 flex items-center gap-2">
+                <Paperclip className="w-5 h-5" /> Ekler ({attachments.length})
+              </h3>
+              <p className="text-xs text-zinc-600 mb-3">
+                PDF, resim ve diğer dosyaları öğrencilerle paylaş. RAG'a dahil edilmez,
+                sadece görüntülenir/indirilir.
+              </p>
+              <button
+                type="button"
+                onClick={() => attRef.current?.click()}
+                disabled={uploadingAtt}
+                className="bg-white border-2 border-black rounded-lg px-4 py-2 font-bold text-sm shadow-neo-sm hover-press mb-3 inline-flex items-center gap-1 disabled:opacity-60"
+                data-testid="upload-attachment-button"
+              >
+                {uploadingAtt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                Ek Yükle
+              </button>
+              <input
+                ref={attRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => uploadAttachments(Array.from(e.target.files))}
+                data-testid="attachment-input"
+              />
+              <div className="space-y-2" data-testid="attachment-list">
+                {attachments.length === 0 ? (
+                  <p className="text-zinc-500 text-sm">Henüz ek yok</p>
+                ) : (
+                  attachments.map((a) => (
+                    <div
+                      key={a.id}
+                      className="border-2 border-black rounded-lg p-3 bg-white flex items-center justify-between shadow-neo-sm"
+                      data-testid={`attachment-item-${a.id}`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Paperclip className="w-5 h-5 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-bold text-sm truncate">{a.name}</p>
+                          <p className="text-xs text-zinc-600">
+                            {(a.size / 1024).toFixed(1)} KB · {a.content_type}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex gap-1.5">
+                        <a
+                          href={`${process.env.REACT_APP_BACKEND_URL}/api/files/${a.file_id}?auth=${localStorage.getItem("ek_token")}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="border-2 border-black rounded p-1.5 bg-white hover-press shadow-neo-sm text-xs font-bold"
+                          data-testid={`view-attachment-${a.id}`}
+                        >
+                          Görüntüle
+                        </a>
+                        <ConfirmButton
+                          title="Ek silinsin?"
+                          description={`"${a.name}" silinecek.`}
+                          confirmLabel="Sil"
+                          onConfirm={() => deleteAttachment(a)}
+                          className="border-2 border-black rounded p-1.5 bg-white hover-press shadow-neo-sm"
+                          testId={`delete-attachment-${a.id}`}
+                          confirmTestId={`confirm-delete-attachment-${a.id}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </ConfirmButton>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </>
           )}
         </main>
+      </div>
       </div>
     </div>
   );

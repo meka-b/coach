@@ -1,7 +1,7 @@
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -34,6 +34,14 @@ from rag_service import (
     rank_chunks,
 )
 from voice_service import synthesize_speech, transcribe_audio
+from storage_service import (
+    APP_NAME as STORAGE_APP_NAME,
+    build_path,
+    get_object,
+    guess_content_type,
+    init_storage,
+    put_object,
+)
 from gamification import (
     XP_RULES,
     badge_catalog,
@@ -77,6 +85,23 @@ async def mistral_error_handler(request, exc: MistralError):
         status_code=502,
         content={"detail": "Yapay zekâ servisi geçici bir hata verdi, lütfen tekrar dene."},
     )
+
+
+@app.on_event("startup")
+async def on_startup():
+    # TTL index on quizzes (auto-purge after 7 days)
+    try:
+        await db.quizzes.create_index(
+            "created_at_dt", expireAfterSeconds=7 * 24 * 60 * 60
+        )
+    except Exception as e:
+        logger.warning("quiz TTL index init: %s", e)
+    # Init object storage session key
+    try:
+        init_storage()
+        logger.info("Object storage initialised")
+    except Exception as e:
+        logger.warning("Storage init deferred: %s", e)
 
 
 def now_iso() -> str:
@@ -530,6 +555,7 @@ async def quiz(payload: TopicIn, user: dict = Depends(get_current_user)):
         "questions": result["questions"],
         "attempts": {},  # {question_idx (str): {answer, correct, created_at}}
         "created_at": now_iso(),
+        "created_at_dt": datetime.now(timezone.utc),
     }
     await db.quizzes.insert_one(quiz_doc)
     quiz_doc.pop("_id", None)
@@ -926,6 +952,409 @@ async def analytics_overview(user: dict = Depends(require_role("teacher"))):
             for t in popular
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Object Storage: Avatar / Library cover / Attachments
+# ---------------------------------------------------------------------------
+
+
+from fastapi import Header, Query  # noqa: E402
+
+
+async def _upload_file_to_storage(file: UploadFile, user_id: str, kind: str) -> dict:
+    """Upload + record in db.files. Returns the file doc."""
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Boş dosya")
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Dosya 15MB sınırını aşıyor")
+    ext = (file.filename or "").rsplit(".", 1)[-1] if file.filename and "." in file.filename else "bin"
+    storage_path = build_path(user_id, ext, kind=kind)
+    content_type = file.content_type or guess_content_type(file.filename or "")
+    try:
+        result = put_object(storage_path, raw, content_type)
+    except Exception as e:
+        logger.exception("Storage upload failed")
+        raise HTTPException(status_code=502, detail=f"Dosya yüklenemedi: {e}")
+    file_id = new_id()
+    file_doc = {
+        "id": file_id,
+        "storage_path": result["path"],
+        "original_filename": file.filename or "file",
+        "content_type": content_type,
+        "size": result.get("size", len(raw)),
+        "owner_id": user_id,
+        "kind": kind,
+        "is_deleted": False,
+        "created_at": now_iso(),
+    }
+    await db.files.insert_one(file_doc)
+    file_doc.pop("_id", None)
+    return file_doc
+
+
+@api.post("/me/avatar")
+async def upload_avatar(
+    file: UploadFile = File(...), user: dict = Depends(get_current_user)
+):
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Yalnızca resim yüklenebilir")
+    file_doc = await _upload_file_to_storage(file, user["id"], "avatars")
+    # Soft-delete previous avatar
+    prev = await db.users.find_one({"id": user["id"]})
+    if prev and prev.get("avatar_file_id"):
+        await db.files.update_one(
+            {"id": prev["avatar_file_id"]}, {"$set": {"is_deleted": True}}
+        )
+    await db.users.update_one(
+        {"id": user["id"]}, {"$set": {"avatar_file_id": file_doc["id"]}}
+    )
+    return {
+        "file_id": file_doc["id"],
+        "url": f"/api/files/{file_doc['id']}",
+    }
+
+
+@api.post("/libraries/{library_id}/cover")
+async def upload_library_cover(
+    library_id: str,
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("teacher")),
+):
+    lib = await db.libraries.find_one({"id": library_id, "owner_id": user["id"]})
+    if not lib:
+        raise HTTPException(status_code=404, detail="Kütüphane bulunamadı")
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Yalnızca resim yüklenebilir")
+    file_doc = await _upload_file_to_storage(file, user["id"], "library-covers")
+    # Soft-delete previous cover
+    if lib.get("cover_file_id"):
+        await db.files.update_one(
+            {"id": lib["cover_file_id"]}, {"$set": {"is_deleted": True}}
+        )
+    await db.libraries.update_one(
+        {"id": library_id}, {"$set": {"cover_file_id": file_doc["id"]}}
+    )
+    return {"file_id": file_doc["id"], "url": f"/api/files/{file_doc['id']}"}
+
+
+@api.post("/libraries/{library_id}/attachments")
+async def add_attachment(
+    library_id: str,
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("teacher")),
+):
+    lib = await db.libraries.find_one({"id": library_id, "owner_id": user["id"]})
+    if not lib:
+        raise HTTPException(status_code=404, detail="Kütüphane bulunamadı")
+    file_doc = await _upload_file_to_storage(file, user["id"], "attachments")
+    att = {
+        "id": new_id(),
+        "library_id": library_id,
+        "file_id": file_doc["id"],
+        "name": file.filename or "ek",
+        "content_type": file_doc["content_type"],
+        "size": file_doc["size"],
+        "created_at": now_iso(),
+    }
+    await db.attachments.insert_one(att)
+    att.pop("_id", None)
+    return att
+
+
+@api.get("/libraries/{library_id}/attachments")
+async def list_attachments(library_id: str, user: dict = Depends(get_current_user)):
+    await _check_library_access(library_id, user)
+    items = await db.attachments.find(
+        {"library_id": library_id}, {"_id": 0}
+    ).to_list(500)
+    return items
+
+
+@api.delete("/attachments/{attachment_id}")
+async def delete_attachment(
+    attachment_id: str, user: dict = Depends(require_role("teacher"))
+):
+    att = await db.attachments.find_one({"id": attachment_id})
+    if not att:
+        raise HTTPException(status_code=404, detail="Ek bulunamadı")
+    lib = await db.libraries.find_one(
+        {"id": att["library_id"], "owner_id": user["id"]}
+    )
+    if not lib:
+        raise HTTPException(status_code=403, detail="Yetkiniz yok")
+    await db.files.update_one(
+        {"id": att["file_id"]}, {"$set": {"is_deleted": True}}
+    )
+    await db.attachments.delete_one({"id": attachment_id})
+    return {"ok": True}
+
+
+@api.get("/files/{file_id}")
+async def download_file(
+    file_id: str,
+    authorization: Optional[str] = Header(None),
+    auth: Optional[str] = Query(None),
+):
+    # Support both header and query-string auth (so <img src> can include ?auth=)
+    token = None
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:]
+    elif auth:
+        token = auth
+    if not token:
+        raise HTTPException(status_code=401, detail="Yetkilendirme gerekli")
+    try:
+        from auth import decode_token
+
+        decode_token(token)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Geçersiz token")
+
+    file_doc = await db.files.find_one(
+        {"id": file_id, "is_deleted": False}, {"_id": 0}
+    )
+    if not file_doc:
+        raise HTTPException(status_code=404, detail="Dosya bulunamadı")
+    try:
+        data, ctype = get_object(file_doc["storage_path"])
+    except Exception as e:
+        logger.exception("Storage download failed")
+        raise HTTPException(status_code=502, detail=f"Dosya indirilemedi: {e}")
+    return Response(
+        content=data,
+        media_type=file_doc.get("content_type", ctype),
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "Content-Disposition": f'inline; filename="{file_doc["original_filename"]}"',
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Leaderboard (per class, weekly)
+# ---------------------------------------------------------------------------
+
+
+@api.get("/classes/{class_id}/leaderboard")
+async def class_leaderboard(
+    class_id: str,
+    period: str = Query("weekly", pattern="^(weekly|all)$"),
+    user: dict = Depends(get_current_user),
+):
+    klass = await db.classes.find_one({"id": class_id}, {"_id": 0})
+    if not klass:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı")
+    if user["role"] == "teacher" and klass.get("owner_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Yetkiniz yok")
+    if user["role"] == "student" and user["id"] not in klass.get("student_ids", []):
+        raise HTTPException(status_code=403, detail="Bu sınıfın üyesi değilsin")
+
+    student_ids = klass.get("student_ids", [])
+    if not student_ids:
+        return {"period": period, "entries": []}
+
+    # Fetch users + their stats
+    users = await db.users.find(
+        {"id": {"$in": student_ids}}, {"_id": 0, "password_hash": 0}
+    ).to_list(500)
+    stats = await db.user_stats.find(
+        {"user_id": {"$in": student_ids}}, {"_id": 0}
+    ).to_list(500)
+    stats_by_id = {s["user_id"]: s for s in stats}
+
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+
+    entries = []
+    for u in users:
+        s = stats_by_id.get(u["id"], {})
+        if period == "weekly":
+            # Approximate weekly XP from quiz attempts in last 7 days
+            week_xp = 0
+            week_quizzes = await db.quizzes.find(
+                {"user_id": u["id"], "created_at_dt": {"$gte": week_ago}}, {"_id": 0}
+            ).to_list(500)
+            for qz in week_quizzes:
+                for att in (qz.get("attempts") or {}).values():
+                    week_xp += XP_RULES["quiz_correct"] if att.get("correct") else XP_RULES["quiz_wrong"]
+            # Add chat questions from last 7 days
+            user_threads = await db.threads.find(
+                {"user_id": u["id"]}, {"_id": 0}
+            ).to_list(500)
+            thread_ids_u = [t["id"] for t in user_threads]
+            if thread_ids_u:
+                from bson.codec_options import CodecOptions  # noqa: F401
+
+                week_iso = week_ago.isoformat()
+                msg_cnt = await db.messages.count_documents(
+                    {
+                        "thread_id": {"$in": thread_ids_u},
+                        "role": "user",
+                        "created_at": {"$gte": week_iso},
+                    }
+                )
+                week_xp += msg_cnt * XP_RULES["chat_question"]
+            score = week_xp
+        else:
+            score = s.get("xp", 0)
+        entries.append(
+            {
+                "user_id": u["id"],
+                "full_name": u["full_name"],
+                "email": u["email"],
+                "avatar_file_id": u.get("avatar_file_id"),
+                "xp": s.get("xp", 0),
+                "streak_days": s.get("streak_days", 0),
+                "score": score,
+            }
+        )
+    entries.sort(key=lambda e: e["score"], reverse=True)
+    for i, e in enumerate(entries):
+        e["rank"] = i + 1
+    return {"period": period, "entries": entries}
+
+
+# ---------------------------------------------------------------------------
+# Social Feed (posts + comments + likes)
+# ---------------------------------------------------------------------------
+
+
+class PostCreate(BaseModel):
+    content_json: dict  # Lexical editor state JSON
+    content_text: str = Field(min_length=1, max_length=10000)
+    is_question: bool = False
+    library_id: Optional[str] = None
+    class_id: Optional[str] = None
+
+
+class CommentCreate(BaseModel):
+    content_text: str = Field(min_length=1, max_length=5000)
+    content_json: Optional[dict] = None
+
+
+@api.post("/feed/posts")
+async def create_post(payload: PostCreate, user: dict = Depends(get_current_user)):
+    doc = {
+        "id": new_id(),
+        "author_id": user["id"],
+        "author_name": user.get("email", "").split("@")[0],
+        "author_role": user["role"],
+        "content_json": payload.content_json,
+        "content_text": payload.content_text,
+        "is_question": payload.is_question,
+        "library_id": payload.library_id,
+        "class_id": payload.class_id,
+        "like_user_ids": [],
+        "comment_count": 0,
+        "created_at": now_iso(),
+        "created_at_dt": datetime.now(timezone.utc),
+    }
+    db_user = await db.users.find_one({"id": user["id"]}, {"full_name": 1})
+    if db_user:
+        doc["author_name"] = db_user.get("full_name") or doc["author_name"]
+    await db.posts.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/feed/posts")
+async def list_posts(
+    class_id: Optional[str] = Query(None),
+    only_questions: bool = Query(False),
+    limit: int = Query(50, le=200),
+    user: dict = Depends(get_current_user),
+):
+    q: dict = {}
+    if class_id:
+        q["class_id"] = class_id
+    if only_questions:
+        q["is_question"] = True
+    cursor = db.posts.find(q, {"_id": 0}).sort("created_at_dt", -1).limit(limit)
+    posts = await cursor.to_list(limit)
+    # mark liked_by_me
+    for p in posts:
+        p["liked_by_me"] = user["id"] in (p.get("like_user_ids") or [])
+        p["like_count"] = len(p.get("like_user_ids") or [])
+        p.pop("like_user_ids", None)
+        # Avatar id
+        author = await db.users.find_one(
+            {"id": p["author_id"]}, {"avatar_file_id": 1}
+        )
+        p["author_avatar_file_id"] = author.get("avatar_file_id") if author else None
+    return posts
+
+
+@api.get("/feed/posts/{post_id}")
+async def get_post(post_id: str, user: dict = Depends(get_current_user)):
+    post = await db.posts.find_one({"id": post_id}, {"_id": 0})
+    if not post:
+        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
+    post["liked_by_me"] = user["id"] in (post.get("like_user_ids") or [])
+    post["like_count"] = len(post.get("like_user_ids") or [])
+    post.pop("like_user_ids", None)
+    comments = (
+        await db.comments.find({"post_id": post_id}, {"_id": 0})
+        .sort("created_at", 1)
+        .to_list(500)
+    )
+    for c in comments:
+        au = await db.users.find_one(
+            {"id": c["author_id"]}, {"avatar_file_id": 1, "full_name": 1}
+        )
+        c["author_avatar_file_id"] = au.get("avatar_file_id") if au else None
+    return {"post": post, "comments": comments}
+
+
+@api.post("/feed/posts/{post_id}/like")
+async def toggle_like(post_id: str, user: dict = Depends(get_current_user)):
+    post = await db.posts.find_one({"id": post_id})
+    if not post:
+        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
+    likes = set(post.get("like_user_ids") or [])
+    if user["id"] in likes:
+        likes.discard(user["id"])
+        action = "unliked"
+    else:
+        likes.add(user["id"])
+        action = "liked"
+    await db.posts.update_one(
+        {"id": post_id}, {"$set": {"like_user_ids": list(likes)}}
+    )
+    return {"action": action, "like_count": len(likes)}
+
+
+@api.post("/feed/posts/{post_id}/comments")
+async def add_comment(
+    post_id: str, payload: CommentCreate, user: dict = Depends(get_current_user)
+):
+    post = await db.posts.find_one({"id": post_id})
+    if not post:
+        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
+    db_user = await db.users.find_one({"id": user["id"]}, {"full_name": 1})
+    doc = {
+        "id": new_id(),
+        "post_id": post_id,
+        "author_id": user["id"],
+        "author_name": (db_user or {}).get("full_name", user["email"]),
+        "author_role": user["role"],
+        "content_text": payload.content_text,
+        "content_json": payload.content_json,
+        "created_at": now_iso(),
+    }
+    await db.comments.insert_one(doc)
+    await db.posts.update_one({"id": post_id}, {"$inc": {"comment_count": 1}})
+    doc.pop("_id", None)
+    return doc
+
+
+@api.delete("/feed/posts/{post_id}")
+async def delete_post(post_id: str, user: dict = Depends(get_current_user)):
+    res = await db.posts.delete_one({"id": post_id, "author_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Gönderi bulunamadı veya sahibi değilsin")
+    await db.comments.delete_many({"post_id": post_id})
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

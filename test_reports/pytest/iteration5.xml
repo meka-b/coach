@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="23" time="5.978" timestamp="2026-06-30T17:41:30.325258+00:00" hostname="agent-env-365f8aad-600f-4acc-a5e8-0f8b664587ae"><testcase classname="tests.test_iteration5.TestFeed" name="test_create_post_shape" time="0.624" /><testcase classname="tests.test_iteration5.TestFeed" name="test_list_posts_orders_and_enriches" time="0.262" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_upload_avatar_returns_url" time="0.886" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_download_with_query_token" time="0.237" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_download_with_header_token" time="0.248" /><testcase classname="tests.test_iteration5.TestFeed" name="test_only_questions_filter" time="0.341" /><testcase classname="tests.test_iteration5.TestFeed" name="test_toggle_like" time="0.258" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_download_without_token" time="0.104" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_download_bad_token" time="0.108" /><testcase classname="tests.test_iteration5.TestFeed" name="test_add_comment_increments_count" time="0.422" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_replace_avatar_soft_deletes_old" time="0.792" /><testcase classname="tests.test_iteration5.TestFeed" name="test_delete_post_only_by_author" time="0.719" /><testcase classname="tests.test_iteration5.TestAvatar" name="test_avatar_rejects_non_image" time="0.095" /><testcase classname="tests.test_iteration5.TestRegression" name="test_me_stats" time="0.101" /><testcase classname="tests.test_iteration5.TestLeaderboard" name="test_leaderboard_404" time="0.281" /><testcase classname="tests.test_iteration5.TestRegression" name="test_libraries_list" time="0.656" /><testcase classname="tests.test_iteration5.TestRegression" name="test_classes_list" time="0.094" /><testcase classname="tests.test_iteration5.TestLeaderboard" name="test_leaderboard_403_for_outsider" time="0.665" /><testcase classname="tests.test_iteration5.TestLibraryFiles" name="test_cover_upload_teacher_only" time="0.623" /><testcase classname="tests.test_iteration5.TestLibraryFiles" name="test_attachment_upload_list_delete" time="1.273" /><testcase classname="tests.test_iteration5.TestLeaderboard" name="test_leaderboard_all_period" time="0.892" /><testcase classname="tests.test_iteration5.TestLeaderboard" name="test_leaderboard_weekly_period" time="0.263" /><testcase classname="tests.test_iteration5.TestQuizTTL" name="test_quizzes_ttl_index_exists" time="0.064"><failure message="pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'">tests/test_iteration5.py:312: in test_quizzes_ttl_index_exists
+    idx = asyncio.run(_check())
+          ^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/runners.py:190: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests/test_iteration5.py:306: in _check
+    cli = AsyncIOMotorClient(mongo_url)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/motor/core.py:148: in __init__
+    delegate = self.__delegate_class__(*args, **kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/pymongo/mongo_client.py:771: in __init__
+    res = uri_parser.parse_uri(
+/root/.venv/lib/python3.11/site-packages/pymongo/uri_parser.py:497: in parse_uri
+    raise InvalidURI(f"Invalid URI scheme: URI must begin with '{SCHEME}' or '{SRV_SCHEME}'")
+E   pymongo.errors.InvalidURI: Invalid URI scheme: URI must begin with 'mongodb://' or 'mongodb+srv://'</failure></testcase></testsuite></testsuites>

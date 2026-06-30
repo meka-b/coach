@@ -46,8 +46,16 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const refresh = useCallback(async () => {
+    try {
+      const { data } = await api.get("/auth/me");
+      setUser(data);
+      localStorage.setItem("ek_user", JSON.stringify(data));
+    } catch {}
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, register, logout, loading, refresh }}>
       {children}
     </AuthContext.Provider>
   );

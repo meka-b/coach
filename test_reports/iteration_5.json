@@ -1,0 +1,60 @@
+{
+  "summary": "Iteration 5 testing — Backend: 23/23 new iteration5 tests PASS covering avatar/cover/attachment object-storage, file download (header+query auth), TTL index on db.quizzes, class leaderboard (404/403/weekly/all/rank-sort), and full social feed (create/list/filter/like/comment/delete). Frontend: Found and fixed 3 CRITICAL ReferenceErrors in TeacherDashboard.jsx (setAttachments/uploadingAtt/attRef undeclared) that completely broke the teacher dashboard. After fix: sticky-sidebar, cover-upload-input, attachment-list, etc. all render. Verified student sticky sidebar (4 items), Lexical editor with all 12 toolbar testids, post creation, like toggle (0→1), filter-all/filter-questions, AvatarUploader on /profile (6 stat cards visible), Leaderboard empty state.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/feed/posts/{id} DELETE", "issue": "When a non-author tries to delete, endpoint returns 404 (because the {id, author_id} compound filter does not match). Semantically a 403 would be clearer but is a minor cosmetic point."},
+      {"endpoint": "/api/quiz, /api/flashcards, /api/summary", "issue": "Mistral 429 rate-limited several regression tests (test_new_features/test_xp_security LLM-driven tests). MistralError handler now correctly maps to 503; transient and not a code bug."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "TeacherDashboard.jsx", "issue": "FIXED: 3 undeclared React state/ref identifiers — `attachments`/`setAttachments`, `uploadingAtt`/`setUploadingAtt`, `attRef` — caused 'ReferenceError: X is not defined' runtime crashes that took down the entire teacher dashboard. Added `const [attachments, setAttachments] = useState([])`, `const [uploadingAtt, setUploadingAtt] = useState(false)`, `const attRef = useRef(null)`.", "selector": "page /teacher", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "verification_results": [
+    {"scenario": "Avatar upload + download (header & ?auth=) + soft-delete on replace + reject non-image", "result": "PASS"},
+    {"scenario": "File download 401 without/with bad token", "result": "PASS"},
+    {"scenario": "Library cover upload (teacher 200, student 403, cover_file_id surfaces in GET /libraries)", "result": "PASS"},
+    {"scenario": "Library attachments POST/GET/DELETE; teacher only for write; deleted file → 404 on download; public lib accessible to student", "result": "PASS"},
+    {"scenario": "db.quizzes TTL index named with key created_at_dt and expireAfterSeconds=604800", "result": "PASS"},
+    {"scenario": "Leaderboard 404 unknown class; 403 non-member; weekly+all return sorted entries with rank, score, xp, streak_days, avatar_file_id", "result": "PASS"},
+    {"scenario": "Feed posts: create, list (enriched with like_count/liked_by_me/comment_count/author_avatar_file_id, like_user_ids stripped), only_questions filter, toggle like, add comment increments count, delete only by author with comment cascade", "result": "PASS"},
+    {"scenario": "Student sticky sidebar with Sohbetlerim, Topluluk, Liderlik, Profil + theme toggle + name/email + Çıkış", "result": "PASS"},
+    {"scenario": "/feed page: all 12 Lexical toolbar testids present (tb-bold/italic/underline/strike/code/h2/quote/ul/ol/link/undo/redo); post-submit disabled before typing, enabled after; submit creates post; filter-all/filter-questions; like 0→1", "result": "PASS"},
+    {"scenario": "/profile uses AvatarUploader + avatar-file-input; 6 stat cards (XP, Streak, Quiz Doğru, Doğruluk, Toplam Soru, Rozet); badge grid", "result": "PASS"},
+    {"scenario": "/leaderboard empty state for student not in any class (trophy icon + message)", "result": "PASS"},
+    {"scenario": "Teacher /teacher (after fix): sticky-sidebar with Kütüphaneler/Sınıflar/Analitik/Topluluk/Profil; library detail with cover-upload-input + Ek Yükle (upload-attachment-button) + attachment-input + attachment-list", "result": "PASS (post-fix)"}
+  ],
+  "test_report_links": [
+    "/app/backend/tests/test_iteration5.py",
+    "/app/test_reports/pytest/iteration5.xml"
+  ],
+  "action_items": [
+    "Acknowledge frontend fix: TeacherDashboard.jsx had 3 undeclared identifiers (attachments/uploadingAtt/attRef) that completely broke the page with React error boundary overlay. Already fixed by adding useState/useRef declarations. Please verify no other components have similar missing declarations.",
+    "Seed data drift: the previously-seeded 9. Sınıf Biyoloji library (LIB_ID f5bc86b3-7862-4855-831a-db772aa139b0 referenced in /app/memory/test_credentials.md) was deleted at some point. Only 'KPSS Coğrafya' (35b7878b-...) remains. This breaks tests/backend_test.py::TestLibraries::test_teacher_lists_own_libraries and several TestChat/TestGeneration tests that hard-code that ID. Recommend re-seeding the biyoloji library or updating tests/credentials.md.",
+    "OPTIONAL: /api/feed/posts/{id} DELETE returns 404 for non-author (because of {id, author_id} compound filter). Consider explicit 403 for clarity.",
+    "OPTIONAL: backend_test.py TestChat::test_off_library_returns_no_info also breaks because the seeded library no longer exists — thread creation fails and the test cannot proceed.",
+    "OPTIONAL: Mistral 429 transient — handler already converts to 503; no code bug."
+  ],
+  "critical_code_review_comments": [
+    "TeacherDashboard.jsx clearly was added incrementally — multiple state hooks for the new attachments feature were referenced before being declared. A simple `eslint --rule no-undef` run would have caught this pre-merge. Recommend adding a CI lint step.",
+    "Leaderboard weekly XP is approximated by re-walking quizzes + messages per user per request — for a class with many students this is O(N) Mongo round-trips inside the request handler. Acceptable for current scale; consider denormalizing to user_stats.weekly_xp if classes grow.",
+    "Feed list_posts also issues N+1 user lookups (one per post) for author_avatar_file_id. Use a single $in lookup or store avatar_file_id snapshot on the post.",
+    "Storage service stores files in object storage but DB tracks soft-delete only — there is no GC sweep for orphaned objects. Acceptable for MVP.",
+    "/api/files/{file_id} accepts the JWT via ?auth= query string. This works for <img> tags but query-string tokens are easier to leak (referrer headers, server logs). Consider short-lived signed download URLs for production."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration5.py (new — 23 tests)",
+    "/app/frontend/src/pages/TeacherDashboard.jsx (added 3 missing declarations: attachments state, uploadingAtt state, attRef ref)"
+  ],
+  "success_rate": {"backend": "100% on iteration-5 tests (23/23). Regression: 12/64 old tests fail — all due to (a) seeded library deleted and (b) Mistral 429.", "frontend": "100% after fix (all key testids visible, no console errors)"},
+  "test_credentials": "teacher@test.com / test123, student@test.com / test123. New tests create TEST_iter5_<uuid> students, libraries, and classes; classes/libraries are torn down at fixture exit; posts are deleted by the delete-post test.",
+  "seed_data_creation": "Per-run TEST_iter5_<uuid> students, libraries, classes. NOTE: production seed library 9. Sınıf Biyoloji (f5bc86b3-...) is MISSING — please re-seed.",
+  "retest_needed": true,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "All iteration-5 backend endpoints verified. The frontend bug in TeacherDashboard.jsx (3 undeclared identifiers) is fixed in this iteration — main agent should re-check upload flows end-to-end (file dialog -> network call -> rendered cover/attachment). Public library ID for student-accessible attachment tests is 35b7878b-e5f9-4983-9e17-89b8f26d3ab4 (KPSS Coğrafya), NOT the f5bc86b3 one in test_credentials.md (which no longer exists). Update credentials.md.",
+  "rca of the issue": "TeacherDashboard.jsx: when iteration 5 added the attachments + cover upload section, the engineer referenced `attachments`, `setAttachments`, `uploadingAtt`, `setUploadingAtt`, and `attRef` in useEffect/handlers/JSX but forgot to declare them via useState/useRef at the top of the component. Result: the component threw ReferenceError on first render, React error boundary showed the crash overlay, and the entire /teacher route was unusable. Fix: 3 lines added at the top of the component for the missing hooks. Reproduction: login as teacher → /teacher → crash overlay 'setAttachments is not defined'. Mitigation: add eslint no-undef + react/jsx-no-undef rules in CI; consider a quick smoke playwright test that simply loads /teacher and asserts no React error overlay."
+}

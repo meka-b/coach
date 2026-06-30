@@ -1,22 +1,19 @@
 import { useEffect, useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import {
-  LogOut,
   Plus,
   MessageSquare,
-  GraduationCap,
   Trash2,
   BookOpen,
   Flame,
   Zap,
   Users,
-  User,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
 import ConfirmButton from "../components/ConfirmButton";
-import ThemeToggle from "../components/ThemeToggle";
+import Sidebar from "../components/Sidebar";
 
 export default function StudentDashboard() {
   const { user, logout } = useAuth();
@@ -97,16 +94,13 @@ export default function StudentDashboard() {
   const libById = (id) => libraries.find((l) => l.id === id);
 
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen">
+      <Sidebar />
+      <div className="flex-1 min-w-0">
       <header className="bg-white border-b-2 border-black px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#FFE600] border-2 border-black rounded-lg flex items-center justify-center">
-            <GraduationCap className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="font-heading font-black text-lg leading-none">Eğitim Koçu</h1>
-            <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">Öğrenci Paneli</p>
-          </div>
+        <div>
+          <h1 className="font-heading font-black text-lg leading-none">Öğrenci Paneli</h1>
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">Sohbetlerim</p>
         </div>
         <div className="flex items-center gap-2">
           {stats && (
@@ -122,21 +116,6 @@ export default function StudentDashboard() {
               Lv {stats.level.level}
             </Link>
           )}
-          <Link
-            to="/profile"
-            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1 md:hidden"
-            data-testid="profile-link"
-          >
-            <User className="w-4 h-4" />
-          </Link>
-          <ThemeToggle />
-          <button
-            onClick={logout}
-            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
-            data-testid="logout-button"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
         </div>
       </header>
 
@@ -265,6 +244,7 @@ export default function StudentDashboard() {
           )}
         </div>
       </main>
+      </div>
     </div>
   );
 }
