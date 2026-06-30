@@ -1350,9 +1350,12 @@ async def add_comment(
 
 @api.delete("/feed/posts/{post_id}")
 async def delete_post(post_id: str, user: dict = Depends(get_current_user)):
-    res = await db.posts.delete_one({"id": post_id, "author_id": user["id"]})
-    if res.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Gönderi bulunamadı veya sahibi değilsin")
+    post = await db.posts.find_one({"id": post_id})
+    if not post:
+        raise HTTPException(status_code=404, detail="Gönderi bulunamadı")
+    if post.get("author_id") != user["id"]:
+        raise HTTPException(status_code=403, detail="Sadece kendi gönderini silebilirsin")
+    await db.posts.delete_one({"id": post_id})
     await db.comments.delete_many({"post_id": post_id})
     return {"ok": True}
 

@@ -48,11 +48,27 @@ Eğitim Koçu — RAG Tabanlı Öğrenme Asistanı. Öğrencilerin, öğretmenle
 - [x] **Günlük cap** (`DAILY_CAPS`): chat 30, flashcard 10, summary 10; cap aşıldığında `awarded=false` döner ama işlem devam eder.
 - [x] **Mistral 429 → 503** Türkçe friendly mesaj.
 
+### Iteration 5 — Storage + Leaderboard + TTL + Sticky Sidebar + Social Feed (Lexical)
+- [x] **TTL Index** on `db.quizzes.created_at_dt` → 7 günden eski quiz'ler otomatik silinir.
+- [x] **Sticky Sidebar** (Sohbetlerim/Topluluk/Liderlik/Profil) tüm panellerde.
+- [x] **Object Storage entegrasyonu** (Emergent Object Storage):
+  - Avatar: `/me/avatar` upload + soft-delete previous
+  - Library cover: `/libraries/{id}/cover`
+  - Library attachments (PDF/resim): `/libraries/{id}/attachments` GET/POST + DELETE
+  - `/files/{file_id}` - JWT header VEYA `?auth=` query string (img src için)
+- [x] **Haftalık Sınıf Liderlik Tablosu**: `/classes/{id}/leaderboard?period=weekly|all`, ilk 3 için podyum görselleştirmesi
+- [x] **Genişletilmiş Profil Kartları**: 6 stat (XP, Streak, Quiz Doğru, Doğruluk %, Toplam Soru, Rozet) + AvatarUploader
+- [x] **Social Media (Topluluk)**:
+  - Lexical rich text editor + özelleştirilmiş toolbar (B/I/U/strike/code/H2/quote/UL/OL/link/undo/redo)
+  - Post + Question flag + like + comments + delete (sadece sahibi)
+  - `/feed` ve `/feed/:postId`
+
 ## Test Coverage
 - Iteration 1 (MVP): 17 PASS
-- Iteration 2 (bug fix): 5 PASS
-- Iteration 3 (gamification+voice+classes): 33 backend + 7 frontend critical PASS
-- Iteration 4 (server-side XP): **29/29 backend + frontend kritik akış PASS**
+- Iteration 2 (delete bug): 5 PASS
+- Iteration 3 (gamification): 33+7 PASS
+- Iteration 4 (XP security): 29/29 PASS
+- Iteration 5 (storage/feed/leaderboard): **23/23 backend + frontend kritik akış PASS**
 
 ## Prioritized Backlog
 - P1: XP rate-limiting (server-side action verification) - güvenlik
