@@ -1,0 +1,99 @@
+{
+  "theme": "Light",
+  "archetype": "Archetype 3: Pastel & Soft + Neo-Brutalism (Bold Learning)",
+  "core_philosophy": "Bold Learning, Clear Paths. High contrast, thick borders, playful but structured EdTech platform for Turkish students and teachers. Zero AI-slop (no purple/violet gradients).",
+  "colors": {
+    "primary": "#FFE600",
+    "primary_foreground": "#000000",
+    "secondary": "#A7F3D0",
+    "secondary_foreground": "#000000",
+    "accent": "#7DD3FC",
+    "accent_foreground": "#000000",
+    "background": "#FAFAFA",
+    "surface": "#FFFFFF",
+    "border": "#000000",
+    "text_primary": "#000000",
+    "text_secondary": "#3F3F46",
+    "destructive": "#FF4444",
+    "destructive_foreground": "#FFFFFF"
+  },
+  "typography": {
+    "font_heading": "Outfit, sans-serif",
+    "font_body": "Inter, sans-serif",
+    "font_mono": "JetBrains Mono, monospace",
+    "h1": "text-4xl sm:text-5xl font-black tracking-tight",
+    "h2": "text-2xl sm:text-3xl font-bold tracking-tight",
+    "h3": "text-xl sm:text-2xl font-bold",
+    "body": "text-base leading-relaxed text-zinc-900",
+    "small": "text-sm font-medium",
+    "label": "uppercase text-xs font-bold tracking-[0.1em]"
+  },
+  "spacing_and_layout": {
+    "container_padding": "p-6 md:p-8",
+    "gap_standard": "gap-6",
+    "gap_large": "gap-8 md:gap-12",
+    "border_radius": "rounded-xl",
+    "border_width": "border-2 border-black",
+    "shadow_neo": "shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]",
+    "shadow_neo_hover": "hover:shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] hover:translate-y-[2px] hover:translate-x-[2px]"
+  },
+  "components": {
+    "sidebar": {
+      "style": "bg-white border-r-2 border-black w-64 flex flex-col h-screen p-4 gap-4",
+      "item_active": "bg-primary border-2 border-black rounded-lg shadow-neo font-bold p-3 text-black transition-all",
+      "item_inactive": "hover:bg-zinc-100 rounded-lg text-zinc-700 font-medium p-3 transition-colors"
+    },
+    "chat_interface": {
+      "message_ai": "bg-secondary border-2 border-black p-5 rounded-2xl rounded-tl-sm shadow-neo text-black font-body",
+      "message_user": "bg-white border-2 border-black p-5 rounded-2xl rounded-tr-sm shadow-neo text-black font-body",
+      "citation_chip": "inline-flex items-center gap-1 bg-accent border-2 border-black px-2 py-1 ml-1 rounded-md text-xs font-bold cursor-pointer hover:bg-white hover:translate-y-[1px] hover:shadow-[1px_1px_0px_0px_rgba(0,0,0,1)] shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] transition-all"
+    },
+    "flashcard": {
+      "container": "relative w-full max-w-md aspect-[4/3] perspective-1000 mx-auto",
+      "card_inner": "w-full h-full transition-transform duration-500 transform-style-3d cursor-pointer",
+      "front": "absolute w-full h-full backface-hidden bg-white border-2 border-black rounded-2xl shadow-neo flex flex-col justify-center items-center p-8 text-center",
+      "back": "absolute w-full h-full backface-hidden bg-primary border-2 border-black rounded-2xl shadow-neo flex flex-col justify-center items-center p-8 text-center rotate-y-180"
+    },
+    "file_upload_zone": {
+      "default": "border-4 border-dashed border-zinc-300 rounded-2xl p-12 bg-white flex flex-col items-center justify-center cursor-pointer hover:bg-zinc-50 hover:border-black transition-colors min-h-[200px]",
+      "active": "border-4 border-dashed border-black rounded-2xl p-12 bg-secondary flex flex-col items-center justify-center cursor-pointer min-h-[200px]"
+    },
+    "tabs": {
+      "list": "flex gap-2 p-1.5 bg-white border-2 border-black rounded-xl overflow-x-auto shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]",
+      "trigger_active": "bg-primary border-2 border-black rounded-lg shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] font-bold text-black px-4 py-2",
+      "trigger_inactive": "px-4 py-2 text-zinc-600 hover:text-black font-medium border-2 border-transparent hover:bg-zinc-50 rounded-lg transition-colors"
+    }
+  },
+  "motion_and_interactions": {
+    "hover_state": "All interactive elements must use Neo-Brutalist press effect: active state should translate down/right and reduce the offset shadow.",
+    "chat_streaming": "Token-by-token reveal for the chat text. Add a blinking cursor or bouncing dot animation during generation.",
+    "flashcard_flip": "Framer Motion 3D rotateY using `transition={{ type: 'spring', stiffness: 260, damping: 20 }}`."
+  },
+  "icons_library": "lucide-react",
+  "media": [
+    {
+      "category": "auth_hero",
+      "url": "https://images.pexels.com/photos/8199555/pexels-photo-8199555.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Student studying in a library, used for the left/right split panel of the login screen."
+    },
+    {
+      "category": "teacher_dashboard_empty",
+      "url": "https://images.pexels.com/photos/8197549/pexels-photo-8197549.jpeg",
+      "description": "Teacher with students, used as a subtle banner or placeholder in empty states."
+    }
+  ],
+  "accessibility_and_testing": {
+    "contrast": "APCA/WCAG AA compliant due to pure black borders/text on pastel backgrounds.",
+    "testing_attributes": "All interactive elements MUST include data-testid. Examples: data-testid='login-submit-button', data-testid='sidebar-new-chat', data-testid='upload-zone', data-testid='flashcard-flip-btn', data-testid='citation-chip'."
+  },
+  "instructions_to_main_agent": [
+    "Build the UI in React (.js/.jsx) using Tailwind CSS.",
+    "Do NOT use typical SaaS shadows (shadow-md). ONLY use the custom hard shadows defined in `shadow_neo`.",
+    "Borders MUST be thick (border-2 border-black) across all containers, inputs, buttons, and cards.",
+    "Include Shadcn components where needed, but heavily OVERRIDE their default border, shadow, and radius properties to match the Neo-Brutalist EdTech style.",
+    "Implement the Chat UI with inline citations. When a citation chip is clicked or hovered, it should show a small card/popover with the source context (e.g. 'Kaynak: doc-3, parça 2').",
+    "The Flashcard UI MUST be a fully interactive 3D flip card component with front and back faces.",
+    "Implement distinct role-based views. Teacher has a file upload zone (.md/.json drag-drop) and library manager. Student has the left sidebar (chat threads), top library selector, and 4 functional tabs (Sohbet, Bilgi Kartı, Quiz, Özet).",
+    "Ensure the Turkish language is used flawlessly throughout the UI. Examples: 'Yeni Sohbet', '9. Sınıf Biyoloji', 'Kaynak', 'Özet', 'Bilgi Kartı', 'Kütüphane Yönetimi'."
+  ]
+}
