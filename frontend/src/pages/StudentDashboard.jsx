@@ -109,9 +109,7 @@ export default function StudentDashboard() {
                   data-testid="library-selector"
                 >
                   {libraries.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name} ({l.doc_count} doküman)
-                    </option>
+                    <option key={l.id} value={l.id}>{`${l.name} (${l.doc_count} doküman)`}</option>
                   ))}
                 </select>
               </div>

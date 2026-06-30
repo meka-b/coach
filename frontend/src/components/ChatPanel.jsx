@@ -100,7 +100,7 @@ export default function ChatPanel({
 
       <form
         onSubmit={sendMessage}
-        className="border-t-2 border-black bg-white p-3 sm:p-4 flex gap-2"
+        className="border-t-2 border-black bg-white p-3 sm:p-4 pr-3 sm:pr-44 flex gap-2"
         data-testid="chat-form"
       >
         <input
