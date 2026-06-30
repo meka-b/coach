@@ -22,6 +22,11 @@ export default function SummaryPanel({ libraryId }) {
         toast.error("Kütüphanede bu konuyla ilgili bilgi bulunamadı");
       } else {
         setData(res);
+        if (res.xp?.new_badges?.length) {
+          res.xp.new_badges.forEach((b) =>
+            toast.success(`🏆 Yeni rozet: ${b.label}`)
+          );
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.detail || "Hata");

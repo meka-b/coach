@@ -465,7 +465,16 @@ async def post_message(
     )
     user_msg.pop("_id", None)
     asst_msg.pop("_id", None)
-    return {"user_message": user_msg, "assistant_message": asst_msg}
+
+    # Server-side XP award (only for students, only when message persisted).
+    xp = None
+    if user["role"] == "student":
+        xp = await _award_xp(user["id"], "chat_question")
+    return {
+        "user_message": user_msg,
+        "assistant_message": asst_msg,
+        "xp": xp,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -477,30 +486,130 @@ async def post_message(
 async def flashcards(payload: TopicIn, user: dict = Depends(get_current_user)):
     await _check_library_access(payload.library_id, user)
     chunks = await _retrieve(payload.library_id, payload.topic, top_k=6)
-    return await generate_flashcards(payload.topic, chunks, n=8)
+    result = await generate_flashcards(payload.topic, chunks, n=8)
+    xp = None
+    if user["role"] == "student" and not result.get("empty"):
+        xp = await _award_xp(user["id"], "flashcard_viewed")
+    return {**result, "xp": xp}
 
 
 @api.post("/quiz")
 async def quiz(payload: TopicIn, user: dict = Depends(get_current_user)):
     await _check_library_access(payload.library_id, user)
     chunks = await _retrieve(payload.library_id, payload.topic, top_k=6)
-    return await generate_quiz(payload.topic, chunks, n_mcq=4, n_open=2)
+    result = await generate_quiz(payload.topic, chunks, n_mcq=4, n_open=2)
+    if result.get("empty") or not result.get("questions"):
+        return result
+    # Persist quiz so answers can be validated server-side
+    quiz_doc = {
+        "id": new_id(),
+        "user_id": user["id"],
+        "library_id": payload.library_id,
+        "topic": payload.topic,
+        "questions": result["questions"],
+        "attempts": {},  # {question_idx (str): {answer, correct, created_at}}
+        "created_at": now_iso(),
+    }
+    await db.quizzes.insert_one(quiz_doc)
+    quiz_doc.pop("_id", None)
+    return {
+        "quiz_id": quiz_doc["id"],
+        "questions": [
+            # Strip server-only fields (answer, explanation) for security.
+            {
+                "type": q.get("type"),
+                "question": q.get("question"),
+                "options": q.get("options") or [],
+            }
+            for q in result["questions"]
+        ],
+        "sources": result.get("sources", []),
+    }
 
 
-@api.post("/quiz/grade")
-async def quiz_grade(payload: QuizGradeIn, user: dict = Depends(get_current_user)):
-    try:
-        return await grade_answer(payload.question, payload.student_answer)
-    except Exception as e:
-        logger.exception("grade error")
-        raise HTTPException(status_code=502, detail=f"Değerlendirme hatası: {e}")
+class QuizAnswerIn(BaseModel):
+    question_idx: int
+    answer: str
+
+
+@api.post("/quizzes/{quiz_id}/answer")
+async def quiz_answer(
+    quiz_id: str, payload: QuizAnswerIn, user: dict = Depends(get_current_user)
+):
+    qz = await db.quizzes.find_one({"id": quiz_id, "user_id": user["id"]})
+    if not qz:
+        raise HTTPException(status_code=404, detail="Quiz bulunamadı")
+    if payload.question_idx < 0 or payload.question_idx >= len(qz["questions"]):
+        raise HTTPException(status_code=400, detail="Geçersiz soru indeksi")
+    key = str(payload.question_idx)
+    if key in qz.get("attempts", {}):
+        raise HTTPException(status_code=409, detail="Bu soru zaten cevaplandı")
+
+    q = qz["questions"][payload.question_idx]
+    qtype = q.get("type", "open")
+    student_answer = payload.answer
+    if qtype == "mcq":
+        a = str(q.get("answer") or "").strip().lower()
+        p = str(student_answer).strip().lower()
+        correct = p == a or (a and (p in a or a in p))
+        score = 100 if correct else 0
+        feedback = "Doğru!" if correct else f"Doğru cevap: {q.get('answer')}"
+    else:
+        # Open question: use LLM grader (server-side authoritative)
+        try:
+            graded = await grade_answer(q, student_answer)
+        except Exception as e:
+            logger.exception("grade error")
+            raise HTTPException(status_code=502, detail=f"Değerlendirme hatası: {e}")
+        correct = bool(graded.get("correct"))
+        score = int(graded.get("score") or (100 if correct else 0))
+        feedback = str(graded.get("feedback") or "")
+
+    attempt = {
+        "answer": student_answer,
+        "correct": correct,
+        "score": score,
+        "feedback": feedback,
+        "created_at": now_iso(),
+    }
+    await db.quizzes.update_one(
+        {"id": quiz_id}, {"$set": {f"attempts.{key}": attempt}}
+    )
+
+    xp = None
+    if user["role"] == "student":
+        xp = await _award_xp(
+            user["id"], "quiz_correct" if correct else "quiz_wrong"
+        )
+        # Check if this was the last unanswered question and all correct → bonus
+        new_attempts = {**qz.get("attempts", {}), key: attempt}
+        if len(new_attempts) == len(qz["questions"]) and all(
+            a.get("correct") for a in new_attempts.values()
+        ):
+            bonus = await _award_xp(user["id"], "quiz_perfect_bonus")
+            xp["xp_delta"] = xp.get("xp_delta", 0) + bonus.get("xp_delta", 0)
+            xp["new_badges"] = (xp.get("new_badges") or []) + (
+                bonus.get("new_badges") or []
+            )
+
+    return {
+        "correct": correct,
+        "score": score,
+        "feedback": feedback,
+        "answer": q.get("answer"),
+        "xp": xp,
+    }
 
 
 @api.post("/summary")
 async def summary(payload: TopicIn, user: dict = Depends(get_current_user)):
     await _check_library_access(payload.library_id, user)
     chunks = await _retrieve(payload.library_id, payload.topic, top_k=8)
-    return await generate_summary(payload.topic, chunks)
+    result = await generate_summary(payload.topic, chunks)
+    xp = None
+    if user["role"] == "student" and not result.get("empty"):
+        xp = await _award_xp(user["id"], "summary_generated")
+    return {**result, "xp": xp}
 
 
 # ---------------------------------------------------------------------------
@@ -508,27 +617,66 @@ async def summary(payload: TopicIn, user: dict = Depends(get_current_user)):
 # ---------------------------------------------------------------------------
 
 
-async def _award_xp(user_id: str, kind: str, extra: int = 0) -> dict:
-    """Add XP for an event and persist; return updated stats + new badges."""
+from gamification import DAILY_CAPS  # noqa: E402
+
+
+async def _award_xp(
+    user_id: str, kind: str, extra: int = 0, cap_aware: bool = True
+) -> dict:
+    """Add XP for an event and persist. Enforces per-kind daily caps when
+    `cap_aware=True`. Returns updated stats and any newly earned badges.
+
+    Returns {"awarded": bool, "stats": ..., "new_badges": [...], "xp_delta": int}
+    awarded=False means daily cap reached and no XP was added.
+    """
+    if kind not in XP_RULES:
+        raise ValueError(f"Unknown XP kind: {kind}")
+
     stats_doc = await db.user_stats.find_one({"user_id": user_id}, {"_id": 0})
     if not stats_doc:
         stats_doc = {"user_id": user_id, **default_stats()}
-    delta = XP_RULES.get(kind, 0) + extra
-    stats_doc["xp"] = stats_doc.get("xp", 0) + delta
+
+    today = datetime.now(timezone.utc).date().isoformat()
+    counters = stats_doc.get("daily_counters", {})
+    if counters.get("date") != today:
+        counters = {"date": today}
+    used = counters.get(kind, 0)
+    cap = DAILY_CAPS.get(kind)
+    awarded = True
+    if cap_aware and cap is not None and used >= cap:
+        awarded = False
+
+    delta = 0
+    if awarded:
+        delta = XP_RULES.get(kind, 0) + extra
+        stats_doc["xp"] = stats_doc.get("xp", 0) + delta
+        counters[kind] = used + 1
+        stats_doc["daily_counters"] = counters
+
+    # Tracking counters (these are independent of XP daily caps — they reflect
+    # the user's lifetime activity for badge logic).
     if kind == "chat_question":
         stats_doc["total_questions"] = stats_doc.get("total_questions", 0) + 1
     if kind in ("quiz_correct", "quiz_wrong"):
         stats_doc["total_quiz_attempts"] = stats_doc.get("total_quiz_attempts", 0) + 1
         if kind == "quiz_correct":
-            stats_doc["total_quiz_correct"] = stats_doc.get("total_quiz_correct", 0) + 1
+            stats_doc["total_quiz_correct"] = (
+                stats_doc.get("total_quiz_correct", 0) + 1
+            )
     if kind == "quiz_perfect_bonus":
         stats_doc["perfect_quizzes"] = stats_doc.get("perfect_quizzes", 0) + 1
+
     update_streak(stats_doc)
     newly = check_new_badges(stats_doc)
     await db.user_stats.update_one(
         {"user_id": user_id}, {"$set": stats_doc}, upsert=True
     )
-    return {"stats": stats_doc, "new_badges": newly, "xp_delta": delta}
+    return {
+        "awarded": awarded,
+        "stats": stats_doc,
+        "new_badges": newly,
+        "xp_delta": delta,
+    }
 
 
 @api.get("/me/stats")
@@ -546,16 +694,6 @@ async def get_my_stats(user: dict = Depends(get_current_user)):
         "level": level,
         "badges": catalog,
     }
-
-
-@api.post("/me/xp")
-async def post_xp(payload: dict, user: dict = Depends(get_current_user)):
-    """Generic XP awarder used by the frontend after key actions."""
-    kind = payload.get("kind", "")
-    if kind not in XP_RULES:
-        raise HTTPException(status_code=400, detail="Geçersiz XP olayı")
-    extra = int(payload.get("extra", 0))
-    return await _award_xp(user["id"], kind, extra=extra)
 
 
 # ---------------------------------------------------------------------------

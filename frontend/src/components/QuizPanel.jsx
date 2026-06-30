@@ -3,26 +3,39 @@ import { Loader2, Sparkles, Check, X, CircleCheck, CircleAlert } from "lucide-re
 import { api } from "../lib/api";
 import { toast } from "sonner";
 
-function McqQuestion({ q, idx, onAnswered }) {
+async function submitAnswer(quizId, idx, answer) {
+  const { data } = await api.post(`/quizzes/${quizId}/answer`, {
+    question_idx: idx,
+    answer,
+  });
+  if (data.xp?.new_badges?.length) {
+    data.xp.new_badges.forEach((b) =>
+      toast.success(`🏆 Yeni rozet: ${b.label}`)
+    );
+  }
+  return data;
+}
+
+function McqQuestion({ quizId, q, idx, onAnswered }) {
   const [picked, setPicked] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [graded, setGraded] = useState(null);
 
   const submit = async () => {
-    if (!picked) return;
-    const a = String(q.answer || "").trim().toLowerCase();
-    const p = String(picked).trim().toLowerCase();
-    const correct = p === a || p.includes(a) || a.includes(p);
-    setGraded({ correct, score: correct ? 100 : 0, feedback: correct ? "Doğru!" : `Doğru cevap: ${q.answer}` });
-    onAnswered(correct);
+    if (!picked || submitting) return;
+    setSubmitting(true);
     try {
-      const r = await api.post("/me/xp", {
-        kind: correct ? "quiz_correct" : "quiz_wrong",
-      });
-      (r.data.new_badges || []).forEach((b) =>
-        toast.success(`🏆 Yeni rozet: ${b.label}`)
-      );
-    } catch {}
+      const data = await submitAnswer(quizId, idx, picked);
+      setGraded(data);
+      onAnswered(data.correct);
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Cevap gönderilemedi");
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const correctAnswer = String(graded?.answer || "").trim().toLowerCase();
 
   return (
     <div className="bg-white border-2 border-black rounded-2xl p-5 shadow-neo space-y-3" data-testid={`mcq-${idx}`}>
@@ -35,9 +48,11 @@ function McqQuestion({ q, idx, onAnswered }) {
       <div className="space-y-2">
         {(q.options || []).map((opt, i) => {
           const isPicked = picked === opt;
-          const a = String(q.answer || "").trim().toLowerCase();
           const o = String(opt).trim().toLowerCase();
-          const isCorrect = graded && (o === a || o.includes(a) || a.includes(o));
+          const isCorrect =
+            graded &&
+            (o === correctAnswer ||
+              (correctAnswer && (o.includes(correctAnswer) || correctAnswer.includes(o))));
           const wrong = graded && isPicked && !isCorrect;
           return (
             <button
@@ -68,10 +83,11 @@ function McqQuestion({ q, idx, onAnswered }) {
       {!graded ? (
         <button
           onClick={submit}
-          disabled={!picked}
-          className="bg-black text-white border-2 border-black rounded-lg px-4 py-2 font-bold shadow-neo-sm hover-press disabled:opacity-60"
+          disabled={!picked || submitting}
+          className="bg-black text-white border-2 border-black rounded-lg px-4 py-2 font-bold shadow-neo-sm hover-press disabled:opacity-60 flex items-center gap-1"
           data-testid={`mcq-${idx}-submit`}
         >
+          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
           Cevapla
         </button>
       ) : (
@@ -83,7 +99,7 @@ function McqQuestion({ q, idx, onAnswered }) {
   );
 }
 
-function OpenQuestion({ q, idx, onAnswered }) {
+function OpenQuestion({ quizId, q, idx, onAnswered }) {
   const [text, setText] = useState("");
   const [grading, setGrading] = useState(false);
   const [result, setResult] = useState(null);
@@ -92,22 +108,11 @@ function OpenQuestion({ q, idx, onAnswered }) {
     if (!text.trim()) return;
     setGrading(true);
     try {
-      const { data } = await api.post("/quiz/grade", {
-        question: q,
-        student_answer: text,
-      });
+      const data = await submitAnswer(quizId, idx, text);
       setResult(data);
       onAnswered(data.correct);
-      try {
-        const r = await api.post("/me/xp", {
-          kind: data.correct ? "quiz_correct" : "quiz_wrong",
-        });
-        (r.data.new_badges || []).forEach((b) =>
-          toast.success(`🏆 Yeni rozet: ${b.label}`)
-        );
-      } catch {}
     } catch (err) {
-      toast.error("Değerlendirme başarısız");
+      toast.error(err.response?.data?.detail || "Değerlendirme başarısız");
     } finally {
       setGrading(false);
     }
@@ -154,10 +159,14 @@ function OpenQuestion({ q, idx, onAnswered }) {
             Puan: {result.score} / 100
           </p>
           <p className="text-sm mt-1">{result.feedback}</p>
-          <p className="text-xs mt-2 font-bold uppercase tracking-wider text-zinc-700">
-            Beklenen cevap:
-          </p>
-          <p className="text-xs text-zinc-800">{q.answer}</p>
+          {result.answer && (
+            <>
+              <p className="text-xs mt-2 font-bold uppercase tracking-wider text-zinc-700">
+                Beklenen cevap:
+              </p>
+              <p className="text-xs text-zinc-800">{result.answer}</p>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -216,14 +225,29 @@ export default function QuizPanel({ libraryId }) {
 
       {quiz && (
         <div className="space-y-4">
-          <div className="bg-[#A7F3D0] border-2 border-black rounded-xl px-4 py-2 font-bold text-sm" data-testid="quiz-score">
+          <div
+            className="bg-[#A7F3D0] border-2 border-black rounded-xl px-4 py-2 font-bold text-sm"
+            data-testid="quiz-score"
+          >
             Doğru: {correctCount} / {quiz.questions.length}
           </div>
           {quiz.questions.map((q, i) =>
             q.type === "mcq" ? (
-              <McqQuestion key={i} q={q} idx={i} onAnswered={(ok) => ok && setCorrectCount((c) => c + 1)} />
+              <McqQuestion
+                key={i}
+                quizId={quiz.quiz_id}
+                q={q}
+                idx={i}
+                onAnswered={(ok) => ok && setCorrectCount((c) => c + 1)}
+              />
             ) : (
-              <OpenQuestion key={i} q={q} idx={i} onAnswered={(ok) => ok && setCorrectCount((c) => c + 1)} />
+              <OpenQuestion
+                key={i}
+                quizId={quiz.quiz_id}
+                q={q}
+                idx={i}
+                onAnswered={(ok) => ok && setCorrectCount((c) => c + 1)}
+              />
             )
           )}
         </div>

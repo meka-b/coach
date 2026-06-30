@@ -63,13 +63,11 @@ export default function FlashcardDeck({ libraryId }) {
         setCards(data.flashcards);
         setIdx(0);
         setFlipped(false);
-        // award XP for generating flashcards
-        try {
-          const r = await api.post("/me/xp", { kind: "flashcard_viewed" });
-          (r.data.new_badges || []).forEach((b) =>
+        if (data.xp?.new_badges?.length) {
+          data.xp.new_badges.forEach((b) =>
             toast.success(`🏆 Yeni rozet: ${b.label}`)
           );
-        } catch {}
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.detail || "Hata");

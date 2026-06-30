@@ -1,4 +1,4 @@
-"""Gamification: XP, levels, streaks, badges."""
+"""Gamification: XP, levels, streaks, badges + daily caps."""
 from datetime import datetime, timezone, timedelta
 
 XP_RULES = {
@@ -8,6 +8,18 @@ XP_RULES = {
     "quiz_wrong": 2,
     "quiz_perfect_bonus": 25,
     "summary_generated": 3,
+}
+
+# Max XP-eligible events per day per kind (None = unlimited but still tracked).
+# Quiz events are NOT capped here because they are gated by "one answer per
+# question per quiz" — naturally bounded.
+DAILY_CAPS = {
+    "chat_question": 30,
+    "flashcard_viewed": 10,
+    "quiz_correct": None,
+    "quiz_wrong": None,
+    "quiz_perfect_bonus": None,
+    "summary_generated": 10,
 }
 
 # (key, label, description, condition fn)

@@ -50,34 +50,19 @@ class TestGamification:
         level = d["level"]
         assert "level" in level and "xp_in_level" in level and "xp_to_next" in level
 
-    def test_award_chat_question_xp(self, student_token):
-        before = requests.get(f"{API}/me/stats", headers=h(student_token)).json()
-        xp_before = before["stats"].get("xp", 0)
-        tq_before = before["stats"].get("total_questions", 0)
-
+    def test_award_chat_question_xp_endpoint_removed(self, student_token):
+        """Security: /me/xp endpoint was removed. Must return 404."""
         r = requests.post(f"{API}/me/xp", json={"kind": "chat_question"}, headers=h(student_token))
-        assert r.status_code == 200, r.text
-        d = r.json()
-        assert d["xp_delta"] == 1
-        assert d["stats"]["xp"] == xp_before + 1
-        assert d["stats"]["total_questions"] == tq_before + 1
+        assert r.status_code == 404
 
-        # verify persistence via GET
-        after = requests.get(f"{API}/me/stats", headers=h(student_token)).json()
-        assert after["stats"]["xp"] == xp_before + 1
-
-    def test_award_quiz_correct(self, student_token):
-        before = requests.get(f"{API}/me/stats", headers=h(student_token)).json()["stats"]
+    def test_award_quiz_correct_endpoint_removed(self, student_token):
+        """Security: /me/xp endpoint was removed. Must return 404."""
         r = requests.post(f"{API}/me/xp", json={"kind": "quiz_correct"}, headers=h(student_token))
-        assert r.status_code == 200, r.text
-        d = r.json()
-        assert d["xp_delta"] == 10
-        assert d["stats"]["total_quiz_correct"] == before.get("total_quiz_correct", 0) + 1
-        assert d["stats"]["total_quiz_attempts"] == before.get("total_quiz_attempts", 0) + 1
+        assert r.status_code == 404
 
-    def test_invalid_xp_kind(self, student_token):
+    def test_invalid_xp_kind_endpoint_removed(self, student_token):
         r = requests.post(f"{API}/me/xp", json={"kind": "not_a_real_kind"}, headers=h(student_token))
-        assert r.status_code == 400
+        assert r.status_code == 404
 
     def test_first_question_badge_earned(self, student_token):
         # After at least one chat_question event, first_question must be earned

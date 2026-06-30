@@ -72,13 +72,12 @@ export default function ChatThread() {
         const filtered = m.filter((x) => !String(x.id).startsWith("tmp-"));
         return [...filtered, data.user_message, data.assistant_message];
       });
-      // award XP for asking a question
-      try {
-        const xpRes = await api.post("/me/xp", { kind: "chat_question" });
-        (xpRes.data.new_badges || []).forEach((b) =>
+      // Surface any new badges awarded server-side
+      if (data.xp?.new_badges?.length) {
+        data.xp.new_badges.forEach((b) =>
           toast.success(`🏆 Yeni rozet: ${b.label}`)
         );
-      } catch {}
+      }
     } catch (err) {
       toast.error(err.response?.data?.detail || "Mesaj gönderilemedi");
       setMessages((m) => m.filter((x) => !String(x.id).startsWith("tmp-")));
