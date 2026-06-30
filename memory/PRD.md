@@ -4,41 +4,62 @@
 Eğitim Koçu — RAG Tabanlı Öğrenme Asistanı. Öğrencilerin, öğretmenlerin yüklediği .md ve .json bilgi kütüphaneleri üzerinden sohbet edebileceği, bilgi kartı/quiz/özet üretebileceği bir uygulama.
 
 ## User Personas
-- **Öğretmen (Teacher / admin)**: Kütüphane oluşturur, .md/.json dosyaları yükler (chunking + Mistral embedding), kütüphaneyi öğrencilere açar/kapatır.
-- **Öğrenci (Student)**: Açık kütüphanelerden yararlanır. Sohbet açar, dört modda (Sohbet, Bilgi Kartı, Quiz, Özet) çalışır.
+- **Öğretmen**: Kütüphane + sınıf yönetir, dosya yükler, sınıflara kütüphane atar, davet kodu paylaşır, analytics görüntüler.
+- **Öğrenci**: Sınıfa katılır veya açık kütüphaneler üzerinde sohbet/flashcard/quiz/özet. XP, seviye, streak, rozet kazanır. Sesli soru sorabilir, cevabı dinleyebilir.
 
-## Core Requirements (Static)
-- RAG: cevaplar SADECE kütüphaneden gelir, kaynak alıntılı; halüsinasyon yok.
-- 4 mod (chat/flashcard/quiz/summary), her biri kütüphane bağlamlı.
-- JWT auth (öğretmen/öğrenci rolleri).
-- Mistral chat + mistral-embed embeddings.
+## Core Requirements
+- RAG kaynaklı cevaplar + halüsinasyon yok ("Bu konuda kütüphanede bilgi bulamadım.")
+- 4 mod (chat/flashcard/quiz/summary)
+- JWT auth + öğretmen/öğrenci rolleri
+- Mistral chat + mistral-embed embeddings
 
 ## Architecture
-- Backend: FastAPI + Motor (Mongo). Modüller: `server.py`, `auth.py`, `mistral_service.py`, `rag_service.py`.
-- Frontend: React 19 + Tailwind + framer-motion + sonner + shadcn ui.
-- DB collections: `users`, `libraries`, `documents`, `chunks` (with embedding[]), `threads`, `messages`.
+- Backend: FastAPI + Motor (Mongo), modüller: `server.py`, `auth.py`, `mistral_service.py`, `rag_service.py`, `voice_service.py`, `gamification.py`
+- Frontend: React 19 + Tailwind + framer-motion + sonner + shadcn + react-markdown
+- DB: users, libraries, documents, chunks (embedding[]), threads, messages, user_stats, classes
 
-## What's Implemented (2026-02)
+## What's Implemented
+
+### Iteration 1 — MVP (2026-02)
 - [x] Auth (register/login/me) + role gating
-- [x] Library CRUD + öğrencilere açma/kapama toggle
-- [x] Document upload (.md/.json), chunking, mistral-embed embedding storage
-- [x] Cosine similarity retrieval, top-k
-- [x] Chat threads + messages with source citations
-- [x] Flashcard üretimi (JSON mode, çevrilebilir 3D kart UI)
-- [x] Quiz üretimi (MCQ + open) + grade endpoint (LLM-based open eval)
-- [x] Özet üretimi (madde madde + ana kavramlar)
-- [x] Neo-brutalist design system
+- [x] Library CRUD + is_public toggle
+- [x] Document upload (.md/.json) + chunk + Mistral embed
+- [x] Cosine RAG retrieval + chat threads with citations
+- [x] Flashcards / Quiz (MCQ+open+LLM grade) / Summary
+- [x] Neo-brutalist tema
+
+### Iteration 2 — Bug fix
+- [x] Doküman silme: window.confirm → in-app ConfirmButton (shadcn AlertDialog)
+
+### Iteration 3 — Gamification + Voice + Sınıf + Analytics + UX
+- [x] **Gamification**: XP rules (chat +1, flashcard +2, quiz_correct +10, wrong +2, perfect +25 bonus, summary +3), 100 XP=1 seviye, streak (UTC günlük), 6 rozet (first_question, ten_quizzes, perfect_quiz, streak_7, xp_100, xp_500), `/profile` sayfası, header XP chip, badge unlock toast
+- [x] **Sınıf yönetimi**: 6 haneli davet kodu (uppercase alfanümerik), öğrenci kodla katılır, öğretmen kütüphane atar; library access kontrolü `is_public OR class-assigned`
+- [x] **Analytics paneli** (öğretmen): KPI'lar (kütüphane/sohbet/soru sayısı), kütüphane kullanım grafiği, son sohbetler
+- [x] **Karanlık mod**: localStorage tabanlı toggle, tüm sayfalarda
+- [x] **Markdown rendering** (react-markdown + remark-gfm) chat cevaplarında
+- [x] **Sesli soru** (OpenAI Whisper, Türkçe, Emergent key)
+- [x] **Sesli cevap** (OpenAI TTS, "nova" voice)
+
+## Test Coverage
+- Backend: 33/33 PASS (auth, RAG, gamification, classes, voice, analytics)
+- Frontend: 7/7 critical flow PASS (theme toggle, profile, chat XP, join class, class management, analytics, voice/TTS UI)
 
 ## Prioritized Backlog
-- P1: Streaming chat responses (SSE)
-- P1: Sohbet listesi sidebar (mevcut: ayrı /student sayfasında listeleniyor; thread içinden de erişim)
-- P2: Quiz history & öğrenci ilerleme paneli
-- P2: Sınıf yönetimi (multi-class, öğrenci atama)
-- P2: Re-embedding/ re-index button
-- P2: Markdown rendering (mesajlarda)
-- P3: Firecrawl integration (URL'den içerik çekme)
+- P1: XP rate-limiting (server-side action verification) - güvenlik
+- P1: Streaming chat (SSE)
+- P1: Markdown answer streaming + KaTeX (matematik kütüphaneleri için)
+- P2: Leaderboard (sınıf içi haftalık skorboard)
+- P2: Spaced Repetition (SM-2) flashcard tekrar
+- P2: Zayıf konu radar grafiği (öğrenci profili)
+- P2: Ödev sistemi (öğretmen task atar, deadline)
+- P2: PDF/DOCX yükleme desteği
+- P3: PWA + offline flashcard
+- P3: Firecrawl entegrasyonu (URL'den kütüphane)
+- P3: Veli paneli
+- P3: Stripe ile okul aboneliği
 
 ## Known Limitations
-- Naive cosine similarity (in-memory rank) — moderate corpus sizes only.
-- No streaming response yet.
-- MCQ answer-option matching uses substring fallback to tolerate "C) ..." prefixes.
+- Streak UTC tabanlı (timezone awareness yok)
+- Naive in-memory cosine ranking (large corpora için Atlas Vector Search önerilir)
+- /api/me/xp client-trusted (rate limit yok); kötü niyetli kullanıcı XP'yi şişirebilir
+- Voice recorder mic permission iframe ortamında bazen reddedilir (graceful toast)
