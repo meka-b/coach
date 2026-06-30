@@ -4,6 +4,7 @@ import { LogOut, Plus, MessageSquare, GraduationCap, Trash2, BookOpen } from "lu
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
+import ConfirmButton from "../components/ConfirmButton";
 
 export default function StudentDashboard() {
   const { user, logout } = useAuth();
@@ -42,9 +43,9 @@ export default function StudentDashboard() {
   };
 
   const deleteThread = async (t) => {
-    if (!window.confirm(`"${t.title}" silinsin mi?`)) return;
     await api.delete(`/threads/${t.id}`);
-    setThreads(threads.filter((x) => x.id !== t.id));
+    setThreads((prev) => prev.filter((x) => x.id !== t.id));
+    toast.success("Sohbet silindi");
   };
 
   const libById = (id) => libraries.find((l) => l.id === id);
@@ -158,16 +159,19 @@ export default function StudentDashboard() {
                     {new Date(t.updated_at).toLocaleString("tr-TR")}
                   </p>
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteThread(t);
-                  }}
-                  className="border-2 border-black rounded p-1.5 bg-white hover-press shadow-neo-sm"
-                  data-testid={`delete-thread-${t.id}`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div onClick={(e) => e.stopPropagation()}>
+                  <ConfirmButton
+                    title="Sohbeti sil?"
+                    description={`"${t.title}" sohbeti ve tüm mesajları silinecek.`}
+                    confirmLabel="Evet, sil"
+                    onConfirm={() => deleteThread(t)}
+                    className="border-2 border-black rounded p-1.5 bg-white hover-press shadow-neo-sm"
+                    testId={`delete-thread-${t.id}`}
+                    confirmTestId={`confirm-delete-thread-${t.id}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </ConfirmButton>
+                </div>
               </div>
             ))
           )}

@@ -15,6 +15,7 @@ import {
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
+import ConfirmButton from "../components/ConfirmButton";
 
 export default function TeacherDashboard() {
   const { user, logout } = useAuth();
@@ -77,7 +78,6 @@ export default function TeacherDashboard() {
   };
 
   const deleteLibrary = async (lib) => {
-    if (!window.confirm(`"${lib.name}" silinsin mi?`)) return;
     await api.delete(`/libraries/${lib.id}`);
     const remaining = libraries.filter((l) => l.id !== lib.id);
     setLibraries(remaining);
@@ -110,10 +110,14 @@ export default function TeacherDashboard() {
   };
 
   const deleteDoc = async (doc) => {
-    if (!window.confirm(`"${doc.name}" silinsin mi?`)) return;
-    await api.delete(`/documents/${doc.id}`);
-    setDocs(docs.filter((d) => d.id !== doc.id));
-    loadLibraries();
+    try {
+      await api.delete(`/documents/${doc.id}`);
+      setDocs((prev) => prev.filter((d) => d.id !== doc.id));
+      await loadLibraries();
+      toast.success("Doküman silindi");
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Silme başarısız");
+    }
   };
 
   return (
@@ -254,13 +258,17 @@ export default function TeacherDashboard() {
                       </>
                     )}
                   </button>
-                  <button
-                    onClick={() => deleteLibrary(selected)}
-                    className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm"
-                    data-testid="delete-library-button"
+                  <ConfirmButton
+                    title="Kütüphaneyi sil?"
+                    description={`"${selected.name}" kütüphanesi ve içindeki tüm dokümanlar silinecek. Bu işlem geri alınamaz.`}
+                    confirmLabel="Evet, sil"
+                    onConfirm={() => deleteLibrary(selected)}
+                    className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center"
+                    testId="delete-library-button"
+                    confirmTestId="confirm-delete-library"
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </ConfirmButton>
                 </div>
               </div>
 
@@ -332,13 +340,17 @@ export default function TeacherDashboard() {
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => deleteDoc(doc)}
+                      <ConfirmButton
+                        title="Dokümanı sil?"
+                        description={`"${doc.name}" ve tüm parçaları (embeddings dahil) silinecek.`}
+                        confirmLabel="Evet, sil"
+                        onConfirm={() => deleteDoc(doc)}
                         className="border-2 border-black rounded p-1.5 bg-white hover-press shadow-neo-sm"
-                        data-testid={`delete-doc-${doc.id}`}
+                        testId={`delete-doc-${doc.id}`}
+                        confirmTestId={`confirm-delete-doc-${doc.id}`}
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </ConfirmButton>
                     </div>
                   ))
                 )}
