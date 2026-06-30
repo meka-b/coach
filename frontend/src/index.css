@@ -11,7 +11,41 @@ body {
     -moz-osx-font-smoothing: grayscale;
     background-color: #FAFAFA;
     color: #000000;
+    transition: background-color 200ms ease, color 200ms ease;
 }
+
+/* ---------- Dark mode ---------- */
+html.dark body {
+    background-color: #0E0E10;
+    color: #F4F4F5;
+}
+html.dark .bg-white { background-color: #18181B !important; }
+html.dark .bg-zinc-50 { background-color: #1F1F23 !important; }
+html.dark .bg-zinc-100 { background-color: #1F1F23 !important; }
+html.dark .bg-zinc-200 { background-color: #27272A !important; }
+html.dark .text-zinc-600 { color: #A1A1AA !important; }
+html.dark .text-zinc-700 { color: #C4C4CB !important; }
+html.dark .text-zinc-500 { color: #71717A !important; }
+html.dark .text-zinc-800,
+html.dark .text-zinc-900 { color: #F4F4F5 !important; }
+html.dark .border-black { border-color: #F4F4F5 !important; }
+html.dark .shadow-neo,
+html.dark .shadow-neo-sm,
+html.dark .shadow-neo-lg {
+    box-shadow: 4px 4px 0px 0px rgba(255, 255, 255, 0.9) !important;
+}
+html.dark .shadow-neo-sm {
+    box-shadow: 2px 2px 0px 0px rgba(255, 255, 255, 0.9) !important;
+}
+html.dark .shadow-neo-lg {
+    box-shadow: 6px 6px 0px 0px rgba(255, 255, 255, 0.9) !important;
+}
+html.dark .hover-press:hover {
+    box-shadow: 2px 2px 0px 0px rgba(255, 255, 255, 0.9) !important;
+}
+html.dark .text-white { color: #F4F4F5 !important; }
+html.dark .bg-black { background-color: #18181B !important; }
+html.dark ::-webkit-scrollbar-thumb { background: #F4F4F5; border-color: #0E0E10; }
 
 code, .font-mono {
     font-family: 'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, monospace;

@@ -1,26 +1,50 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { LogOut, Plus, MessageSquare, GraduationCap, Trash2, BookOpen } from "lucide-react";
+import { useNavigate, Link } from "react-router-dom";
+import {
+  LogOut,
+  Plus,
+  MessageSquare,
+  GraduationCap,
+  Trash2,
+  BookOpen,
+  Flame,
+  Zap,
+  Users,
+  User,
+} from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
 import ConfirmButton from "../components/ConfirmButton";
+import ThemeToggle from "../components/ThemeToggle";
 
 export default function StudentDashboard() {
   const { user, logout } = useAuth();
   const nav = useNavigate();
   const [libraries, setLibraries] = useState([]);
   const [threads, setThreads] = useState([]);
+  const [stats, setStats] = useState(null);
   const [activeLib, setActiveLib] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const [joinCode, setJoinCode] = useState("");
+  const [joining, setJoining] = useState(false);
+
+  const loadAll = async () => {
+    const [libs, ths, st] = await Promise.all([
+      api.get("/libraries"),
+      api.get("/threads"),
+      api.get("/me/stats"),
+    ]);
+    setLibraries(libs.data);
+    if (libs.data.length && !activeLib) setActiveLib(libs.data[0].id);
+    setThreads(ths.data);
+    setStats(st.data);
+  };
 
   useEffect(() => {
-    api.get("/libraries").then((r) => {
-      setLibraries(r.data);
-      if (r.data.length) setActiveLib(r.data[0].id);
-    });
-    api.get("/threads").then((r) => setThreads(r.data));
+    loadAll();
+    // eslint-disable-next-line
   }, []);
 
   const createThread = async (e) => {
@@ -48,6 +72,28 @@ export default function StudentDashboard() {
     toast.success("Sohbet silindi");
   };
 
+  const joinClass = async (e) => {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+    setJoining(true);
+    try {
+      const { data } = await api.post("/classes/join", {
+        invite_code: joinCode.trim().toUpperCase(),
+      });
+      if (data.already_member) {
+        toast.info(`Zaten "${data.class.name}" sınıfındasın`);
+      } else {
+        toast.success(`"${data.class.name}" sınıfına katıldın!`);
+      }
+      setJoinCode("");
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || "Katılım başarısız");
+    } finally {
+      setJoining(false);
+    }
+  };
+
   const libById = (id) => libraries.find((l) => l.id === id);
 
   return (
@@ -62,17 +108,34 @@ export default function StudentDashboard() {
             <p className="text-xs font-bold uppercase tracking-wider text-zinc-600">Öğrenci Paneli</p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:block text-right">
-            <p className="text-sm font-bold leading-none">{user?.full_name}</p>
-            <p className="text-xs text-zinc-600">{user?.email}</p>
-          </div>
+        <div className="flex items-center gap-2">
+          {stats && (
+            <Link
+              to="/profile"
+              className="hidden md:flex items-center gap-2 border-2 border-black rounded-lg px-3 py-2 bg-[#FFE600] hover-press shadow-neo-sm font-bold text-sm"
+              data-testid="profile-chip"
+            >
+              <Zap className="w-4 h-4" /> {stats.stats.xp} XP
+              <span className="text-zinc-700">·</span>
+              <Flame className="w-4 h-4" /> {stats.stats.streak_days}
+              <span className="text-zinc-700">·</span>
+              Lv {stats.level.level}
+            </Link>
+          )}
+          <Link
+            to="/profile"
+            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1 md:hidden"
+            data-testid="profile-link"
+          >
+            <User className="w-4 h-4" />
+          </Link>
+          <ThemeToggle />
           <button
             onClick={logout}
             className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
             data-testid="logout-button"
           >
-            <LogOut className="w-4 h-4" /> Çıkış
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -85,6 +148,31 @@ export default function StudentDashboard() {
           <p className="text-zinc-700">Yeni bir sohbet başlat veya geçmiş sohbetlerine devam et.</p>
         </div>
 
+        {/* Join class */}
+        <form
+          onSubmit={joinClass}
+          className="bg-[#7DD3FC] border-2 border-black rounded-2xl p-4 shadow-neo mb-6 flex items-center gap-2 flex-wrap"
+          data-testid="join-class-form"
+        >
+          <Users className="w-5 h-5 shrink-0" />
+          <span className="font-bold text-sm">Sınıf kodu:</span>
+          <input
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+            placeholder="ABC123"
+            maxLength={6}
+            className="border-2 border-black rounded-lg px-3 py-1.5 bg-white font-mono uppercase tracking-wider focus:outline-none focus:shadow-neo-sm flex-1 min-w-[120px]"
+            data-testid="join-code-input"
+          />
+          <button
+            disabled={joining || !joinCode.trim()}
+            className="bg-black text-white border-2 border-black rounded-lg px-4 py-1.5 font-bold text-sm shadow-neo-sm hover-press disabled:opacity-60"
+            data-testid="join-class-button"
+          >
+            Katıl
+          </button>
+        </form>
+
         {/* Create new */}
         <div className="bg-white border-2 border-black rounded-2xl p-6 shadow-neo mb-8">
           <h3 className="font-heading text-xl font-bold mb-4 flex items-center gap-2">
@@ -94,7 +182,7 @@ export default function StudentDashboard() {
             <div className="text-center py-6">
               <BookOpen className="w-8 h-8 mx-auto mb-2 opacity-40" />
               <p className="text-sm text-zinc-600">
-                Henüz öğrencilere açık bir kütüphane yok. Öğretmeninle iletişime geç.
+                Henüz sana açık bir kütüphane yok. Öğretmeninden bir sınıf kodu iste veya bekle.
               </p>
             </div>
           ) : (

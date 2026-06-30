@@ -32,6 +32,18 @@ from rag_service import (
     parse_and_chunk,
     rank_chunks,
 )
+from voice_service import synthesize_speech, transcribe_audio
+from gamification import (
+    XP_RULES,
+    badge_catalog,
+    check_new_badges,
+    default_stats,
+    level_for_xp,
+    update_streak,
+)
+import random
+import string
+from fastapi.responses import Response
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -190,9 +202,14 @@ async def create_library(payload: LibraryCreate, user: dict = Depends(require_ro
 async def list_libraries(user: dict = Depends(get_current_user)):
     if user["role"] == "teacher":
         cursor = db.libraries.find({"owner_id": user["id"]}, {"_id": 0})
-    else:
-        cursor = db.libraries.find({"is_public": True}, {"_id": 0})
-    return await cursor.to_list(500)
+        return await cursor.to_list(500)
+    # Student: public OR assigned via any class they belong to
+    classes = await db.classes.find({"student_ids": user["id"]}, {"_id": 0}).to_list(500)
+    class_lib_ids = []
+    for c in classes:
+        class_lib_ids.extend(c.get("library_ids", []))
+    query = {"$or": [{"is_public": True}, {"id": {"$in": class_lib_ids}}]}
+    return await db.libraries.find(query, {"_id": 0}).to_list(500)
 
 
 @api.patch("/libraries/{library_id}")
@@ -343,12 +360,19 @@ async def _check_library_access(library_id: str, user: dict) -> dict:
     lib = await db.libraries.find_one({"id": library_id}, {"_id": 0})
     if not lib:
         raise HTTPException(status_code=404, detail="Kütüphane bulunamadı")
-    if user["role"] == "student" and not lib.get("is_public"):
-        raise HTTPException(status_code=403, detail="Bu kütüphane öğrenciye kapalı")
-    if user["role"] == "teacher" and lib.get("owner_id") != user["id"]:
-        # teachers can still preview their own; for non-owner teachers, deny
-        raise HTTPException(status_code=403, detail="Yetkiniz yok")
-    return lib
+    if user["role"] == "teacher":
+        if lib.get("owner_id") != user["id"]:
+            raise HTTPException(status_code=403, detail="Yetkiniz yok")
+        return lib
+    # student: allow if public OR assigned to a class they belong to
+    if lib.get("is_public"):
+        return lib
+    classes = await db.classes.find(
+        {"student_ids": user["id"], "library_ids": library_id}, {"_id": 0}
+    ).to_list(1)
+    if classes:
+        return lib
+    raise HTTPException(status_code=403, detail="Bu kütüphane sana açık değil")
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +501,272 @@ async def summary(payload: TopicIn, user: dict = Depends(get_current_user)):
     await _check_library_access(payload.library_id, user)
     chunks = await _retrieve(payload.library_id, payload.topic, top_k=8)
     return await generate_summary(payload.topic, chunks)
+
+
+# ---------------------------------------------------------------------------
+# Gamification (XP / Level / Streak / Badges)
+# ---------------------------------------------------------------------------
+
+
+async def _award_xp(user_id: str, kind: str, extra: int = 0) -> dict:
+    """Add XP for an event and persist; return updated stats + new badges."""
+    stats_doc = await db.user_stats.find_one({"user_id": user_id}, {"_id": 0})
+    if not stats_doc:
+        stats_doc = {"user_id": user_id, **default_stats()}
+    delta = XP_RULES.get(kind, 0) + extra
+    stats_doc["xp"] = stats_doc.get("xp", 0) + delta
+    if kind == "chat_question":
+        stats_doc["total_questions"] = stats_doc.get("total_questions", 0) + 1
+    if kind in ("quiz_correct", "quiz_wrong"):
+        stats_doc["total_quiz_attempts"] = stats_doc.get("total_quiz_attempts", 0) + 1
+        if kind == "quiz_correct":
+            stats_doc["total_quiz_correct"] = stats_doc.get("total_quiz_correct", 0) + 1
+    if kind == "quiz_perfect_bonus":
+        stats_doc["perfect_quizzes"] = stats_doc.get("perfect_quizzes", 0) + 1
+    update_streak(stats_doc)
+    newly = check_new_badges(stats_doc)
+    await db.user_stats.update_one(
+        {"user_id": user_id}, {"$set": stats_doc}, upsert=True
+    )
+    return {"stats": stats_doc, "new_badges": newly, "xp_delta": delta}
+
+
+@api.get("/me/stats")
+async def get_my_stats(user: dict = Depends(get_current_user)):
+    stats_doc = await db.user_stats.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not stats_doc:
+        stats_doc = {"user_id": user["id"], **default_stats()}
+    level = level_for_xp(stats_doc.get("xp", 0))
+    earned_keys = set(stats_doc.get("badges", []))
+    catalog = [
+        {**b, "earned": b["key"] in earned_keys} for b in badge_catalog()
+    ]
+    return {
+        "stats": stats_doc,
+        "level": level,
+        "badges": catalog,
+    }
+
+
+@api.post("/me/xp")
+async def post_xp(payload: dict, user: dict = Depends(get_current_user)):
+    """Generic XP awarder used by the frontend after key actions."""
+    kind = payload.get("kind", "")
+    if kind not in XP_RULES:
+        raise HTTPException(status_code=400, detail="Geçersiz XP olayı")
+    extra = int(payload.get("extra", 0))
+    return await _award_xp(user["id"], kind, extra=extra)
+
+
+# ---------------------------------------------------------------------------
+# Classes (Sınıflar) — teacher creates, student joins via 6-digit code
+# ---------------------------------------------------------------------------
+
+
+def _gen_invite_code() -> str:
+    return "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+
+
+class ClassCreate(BaseModel):
+    name: str = Field(min_length=1)
+    description: str = ""
+
+
+class JoinClassIn(BaseModel):
+    invite_code: str = Field(min_length=4)
+
+
+class AssignLibraryIn(BaseModel):
+    library_id: str
+
+
+@api.post("/classes")
+async def create_class(payload: ClassCreate, user: dict = Depends(require_role("teacher"))):
+    code = _gen_invite_code()
+    # avoid (extremely unlikely) collision
+    while await db.classes.find_one({"invite_code": code}):
+        code = _gen_invite_code()
+    doc = {
+        "id": new_id(),
+        "name": payload.name,
+        "description": payload.description,
+        "owner_id": user["id"],
+        "invite_code": code,
+        "library_ids": [],
+        "student_ids": [],
+        "created_at": now_iso(),
+    }
+    await db.classes.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/classes")
+async def list_classes(user: dict = Depends(get_current_user)):
+    if user["role"] == "teacher":
+        cursor = db.classes.find({"owner_id": user["id"]}, {"_id": 0})
+    else:
+        cursor = db.classes.find({"student_ids": user["id"]}, {"_id": 0})
+    return await cursor.to_list(500)
+
+
+@api.post("/classes/join")
+async def join_class(payload: JoinClassIn, user: dict = Depends(require_role("student"))):
+    klass = await db.classes.find_one({"invite_code": payload.invite_code.upper()})
+    if not klass:
+        raise HTTPException(status_code=404, detail="Davet kodu bulunamadı")
+    if user["id"] in klass.get("student_ids", []):
+        klass.pop("_id", None)
+        return {"already_member": True, "class": klass}
+    await db.classes.update_one(
+        {"id": klass["id"]}, {"$addToSet": {"student_ids": user["id"]}}
+    )
+    klass["student_ids"] = list(set(klass.get("student_ids", []) + [user["id"]]))
+    klass.pop("_id", None)
+    return {"already_member": False, "class": klass}
+
+
+@api.post("/classes/{class_id}/assign-library")
+async def assign_library(
+    class_id: str,
+    payload: AssignLibraryIn,
+    user: dict = Depends(require_role("teacher")),
+):
+    klass = await db.classes.find_one({"id": class_id, "owner_id": user["id"]})
+    if not klass:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı")
+    lib = await db.libraries.find_one({"id": payload.library_id, "owner_id": user["id"]})
+    if not lib:
+        raise HTTPException(status_code=404, detail="Kütüphane bulunamadı")
+    await db.classes.update_one(
+        {"id": class_id}, {"$addToSet": {"library_ids": payload.library_id}}
+    )
+    return {"ok": True}
+
+
+@api.delete("/classes/{class_id}/assign-library/{library_id}")
+async def unassign_library(
+    class_id: str, library_id: str, user: dict = Depends(require_role("teacher"))
+):
+    res = await db.classes.update_one(
+        {"id": class_id, "owner_id": user["id"]},
+        {"$pull": {"library_ids": library_id}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı")
+    return {"ok": True}
+
+
+@api.delete("/classes/{class_id}")
+async def delete_class(class_id: str, user: dict = Depends(require_role("teacher"))):
+    res = await db.classes.delete_one({"id": class_id, "owner_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Sınıf bulunamadı")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Voice: STT (whisper) + TTS
+# ---------------------------------------------------------------------------
+
+
+@api.post("/voice/transcribe")
+async def voice_transcribe(
+    audio: UploadFile = File(...), user: dict = Depends(get_current_user)
+):
+    content = await audio.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Boş ses dosyası")
+    try:
+        text = await transcribe_audio(content, audio.filename or "audio.webm")
+    except Exception as e:
+        logger.exception("STT failed")
+        raise HTTPException(status_code=502, detail=f"Ses tanıma hatası: {e}")
+    return {"text": text}
+
+
+class TTSIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    voice: str = "nova"
+
+
+@api.post("/voice/tts")
+async def voice_tts(payload: TTSIn, user: dict = Depends(get_current_user)):
+    try:
+        audio_bytes = await synthesize_speech(payload.text, voice=payload.voice)
+    except Exception as e:
+        logger.exception("TTS failed")
+        raise HTTPException(status_code=502, detail=f"Ses sentezleme hatası: {e}")
+    return Response(content=audio_bytes, media_type="audio/mpeg")
+
+
+# ---------------------------------------------------------------------------
+# Analytics (Teacher)
+# ---------------------------------------------------------------------------
+
+
+@api.get("/analytics/overview")
+async def analytics_overview(user: dict = Depends(require_role("teacher"))):
+    # Find all libraries owned by the teacher
+    libs = await db.libraries.find({"owner_id": user["id"]}, {"_id": 0}).to_list(500)
+    lib_ids = [l["id"] for l in libs]
+    if not lib_ids:
+        return {
+            "libraries": [],
+            "total_threads": 0,
+            "total_questions": 0,
+            "popular_threads": [],
+        }
+    # Threads + messages stats
+    threads = await db.threads.find({"library_id": {"$in": lib_ids}}, {"_id": 0}).to_list(2000)
+    thread_ids = [t["id"] for t in threads]
+    msg_count = await db.messages.count_documents(
+        {"thread_id": {"$in": thread_ids}, "role": "user"}
+    ) if thread_ids else 0
+
+    # Per-library breakdown
+    lib_stats = []
+    for l in libs:
+        t_count = sum(1 for t in threads if t["library_id"] == l["id"])
+        # User-questions for that library
+        thread_ids_lib = [t["id"] for t in threads if t["library_id"] == l["id"]]
+        q_count = (
+            await db.messages.count_documents(
+                {"thread_id": {"$in": thread_ids_lib}, "role": "user"}
+            )
+            if thread_ids_lib
+            else 0
+        )
+        lib_stats.append(
+            {
+                "id": l["id"],
+                "name": l["name"],
+                "doc_count": l.get("doc_count", 0),
+                "chunk_count": l.get("chunk_count", 0),
+                "thread_count": t_count,
+                "question_count": q_count,
+                "is_public": l.get("is_public", False),
+            }
+        )
+
+    # Popular threads (top 5 by message count not yet computed cheaply; use latest threads)
+    popular = sorted(
+        threads, key=lambda t: t.get("updated_at", ""), reverse=True
+    )[:5]
+    return {
+        "libraries": lib_stats,
+        "total_threads": len(threads),
+        "total_questions": msg_count,
+        "popular_threads": [
+            {
+                "id": t["id"],
+                "title": t["title"],
+                "updated_at": t["updated_at"],
+                "library_id": t["library_id"],
+            }
+            for t in popular
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------

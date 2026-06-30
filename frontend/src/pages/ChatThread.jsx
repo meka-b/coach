@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
-import {
-  ArrowLeft,
-  Send,
-  MessageSquare,
-  Layers,
-  ClipboardList,
-  FileText,
-  Loader2,
-  Sparkles,
-} from "lucide-react";
+import { ArrowLeft, Send, MessageSquare, Layers, ClipboardList, FileText, Loader2, Sparkles } from "lucide-react";
 import { api } from "../lib/api";
 import { toast } from "sonner";
 import ChatPanel from "../components/ChatPanel";
 import FlashcardDeck from "../components/FlashcardDeck";
 import QuizPanel from "../components/QuizPanel";
 import SummaryPanel from "../components/SummaryPanel";
+import ThemeToggle from "../components/ThemeToggle";
 
 const MODES = [
   { key: "chat", label: "Sohbet", icon: MessageSquare },
@@ -80,6 +72,13 @@ export default function ChatThread() {
         const filtered = m.filter((x) => !String(x.id).startsWith("tmp-"));
         return [...filtered, data.user_message, data.assistant_message];
       });
+      // award XP for asking a question
+      try {
+        const xpRes = await api.post("/me/xp", { kind: "chat_question" });
+        (xpRes.data.new_badges || []).forEach((b) =>
+          toast.success(`🏆 Yeni rozet: ${b.label}`)
+        );
+      } catch {}
     } catch (err) {
       toast.error(err.response?.data?.detail || "Mesaj gönderilemedi");
       setMessages((m) => m.filter((x) => !String(x.id).startsWith("tmp-")));
@@ -116,6 +115,7 @@ export default function ChatThread() {
             </p>
           </div>
         </div>
+        <ThemeToggle />
       </header>
 
       {/* Mode tabs */}

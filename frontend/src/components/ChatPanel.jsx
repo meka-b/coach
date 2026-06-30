@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { Send, Loader2, Bot, User } from "lucide-react";
+import MarkdownText from "./MarkdownText";
+import VoiceRecorder from "./VoiceRecorder";
+import TTSButton from "./TTSButton";
 
 function CitationChip({ source }) {
   const [open, setOpen] = useState(false);
@@ -38,25 +41,28 @@ function MessageBubble({ msg }) {
       )}
       <div className="max-w-[78%]">
         <div
-          className={`border-2 border-black p-4 shadow-neo whitespace-pre-wrap ${
+          className={`border-2 border-black p-4 shadow-neo ${
             isUser
-              ? "bg-white rounded-2xl rounded-tr-sm"
+              ? "bg-white rounded-2xl rounded-tr-sm whitespace-pre-wrap"
               : "bg-[#A7F3D0] rounded-2xl rounded-tl-sm"
           }`}
           data-testid={isUser ? "user-message" : "assistant-message"}
         >
-          {msg.content}
+          {isUser ? msg.content : <MarkdownText>{msg.content}</MarkdownText>}
         </div>
-        {msg.sources && msg.sources.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
-              Kaynaklar:
-            </span>
-            {msg.sources.map((s, i) => (
-              <CitationChip key={i} source={s} />
-            ))}
-          </div>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {msg.sources && msg.sources.length > 0 && (
+            <>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+                Kaynaklar:
+              </span>
+              {msg.sources.map((s, i) => (
+                <CitationChip key={i} source={s} />
+              ))}
+            </>
+          )}
+          {!isUser && msg.content && <TTSButton text={msg.content} />}
+        </div>
       </div>
       {isUser && (
         <div className="w-9 h-9 shrink-0 bg-[#FFE600] border-2 border-black rounded-lg flex items-center justify-center">
@@ -75,6 +81,8 @@ export default function ChatPanel({
   sending,
   sendMessage,
 }) {
+  const onTranscript = (text) => setInput((prev) => (prev ? `${prev} ${text}` : text));
+
   return (
     <div className="h-[calc(100vh-145px)] flex flex-col">
       <div
@@ -85,7 +93,7 @@ export default function ChatPanel({
         {messages.length === 0 && (
           <div className="text-center py-16 text-zinc-500">
             <Bot className="w-10 h-10 mx-auto mb-2 opacity-50" />
-            <p className="text-sm">Sohbete başlamak için bir soru yaz</p>
+            <p className="text-sm">Sohbete başlamak için bir soru yaz veya mikrofona bas</p>
           </div>
         )}
         {messages.map((m) => (
@@ -103,10 +111,11 @@ export default function ChatPanel({
         className="border-t-2 border-black bg-white p-3 sm:p-4 pr-3 sm:pr-44 flex gap-2"
         data-testid="chat-form"
       >
+        <VoiceRecorder onTranscript={onTranscript} disabled={sending} />
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Sorunu yaz... (cevaplar SADECE kütüphane içeriğinden)"
+          placeholder="Sorunu yaz veya mikrofona bas..."
           className="flex-1 border-2 border-black rounded-lg px-4 py-3 focus:outline-none focus:shadow-neo-sm"
           data-testid="chat-input"
         />

@@ -16,6 +16,9 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { toast } from "sonner";
 import ConfirmButton from "../components/ConfirmButton";
+import ThemeToggle from "../components/ThemeToggle";
+import { Link } from "react-router-dom";
+import { Users, BarChart3 } from "lucide-react";
 
 export default function TeacherDashboard() {
   const { user, logout } = useAuth();
@@ -138,6 +141,23 @@ export default function TeacherDashboard() {
             <p className="text-sm font-bold leading-none">{user?.full_name}</p>
             <p className="text-xs text-zinc-600">{user?.email}</p>
           </div>
+          <Link
+            to="/teacher/classes"
+            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
+            data-testid="nav-classes"
+          >
+            <Users className="w-4 h-4" />
+            <span className="hidden sm:inline">Sınıflar</span>
+          </Link>
+          <Link
+            to="/teacher/analytics"
+            className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"
+            data-testid="nav-analytics"
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span className="hidden sm:inline">Analitik</span>
+          </Link>
+          <ThemeToggle />
           <button
             onClick={logout}
             className="border-2 border-black rounded-lg px-3 py-2 bg-white hover-press shadow-neo-sm font-bold text-sm flex items-center gap-1"

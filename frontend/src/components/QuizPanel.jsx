@@ -7,13 +7,21 @@ function McqQuestion({ q, idx, onAnswered }) {
   const [picked, setPicked] = useState(null);
   const [graded, setGraded] = useState(null);
 
-  const submit = () => {
+  const submit = async () => {
     if (!picked) return;
     const a = String(q.answer || "").trim().toLowerCase();
     const p = String(picked).trim().toLowerCase();
     const correct = p === a || p.includes(a) || a.includes(p);
     setGraded({ correct, score: correct ? 100 : 0, feedback: correct ? "Doğru!" : `Doğru cevap: ${q.answer}` });
     onAnswered(correct);
+    try {
+      const r = await api.post("/me/xp", {
+        kind: correct ? "quiz_correct" : "quiz_wrong",
+      });
+      (r.data.new_badges || []).forEach((b) =>
+        toast.success(`🏆 Yeni rozet: ${b.label}`)
+      );
+    } catch {}
   };
 
   return (
@@ -90,6 +98,14 @@ function OpenQuestion({ q, idx, onAnswered }) {
       });
       setResult(data);
       onAnswered(data.correct);
+      try {
+        const r = await api.post("/me/xp", {
+          kind: data.correct ? "quiz_correct" : "quiz_wrong",
+        });
+        (r.data.new_badges || []).forEach((b) =>
+          toast.success(`🏆 Yeni rozet: ${b.label}`)
+        );
+      } catch {}
     } catch (err) {
       toast.error("Değerlendirme başarısız");
     } finally {
