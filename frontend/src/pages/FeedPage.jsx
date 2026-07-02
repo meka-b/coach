@@ -170,10 +170,11 @@ export default function FeedPage() {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 max-w-3xl p-4 md:p-8 space-y-6">
-        <h1 className="font-heading text-3xl sm:text-4xl font-black flex items-center gap-3">
-          <MessagesSquare className="w-8 h-8" /> Topluluk
-        </h1>
+      <main className="flex-1 min-w-0">
+        <div className="max-w-3xl mx-auto p-4 md:p-8 space-y-6">
+          <h1 className="font-heading text-3xl sm:text-4xl font-black flex items-center gap-3">
+            <MessagesSquare className="w-8 h-8" /> Topluluk
+          </h1>
 
         {/* Composer */}
         <div className="space-y-3 bg-zinc-50 border-2 border-black rounded-2xl p-4 shadow-neo">
@@ -247,6 +248,7 @@ export default function FeedPage() {
               currentUserId={user?.id}
             />
           ))}
+        </div>
         </div>
       </main>
     </div>

@@ -42,7 +42,8 @@ export default function Leaderboard() {
   return (
     <div className="flex min-h-screen">
       <Sidebar />
-      <main className="flex-1 p-6 md:p-10 max-w-3xl">
+      <main className="flex-1 min-w-0">
+        <div className="max-w-3xl mx-auto p-6 md:p-10">
         <div className="flex items-center gap-3 mb-6 md:hidden">
           <Link
             to={user?.role === "teacher" ? "/teacher" : "/student"}
@@ -186,6 +187,7 @@ export default function Leaderboard() {
             </div>
           </>
         )}
+        </div>
       </main>
     </div>
   );
